@@ -10,14 +10,24 @@ application: qits-certificates
 host: certificates
 routes: /certificates
 
-# PUBLIC (the default), not private: a service sits on exactly one network (qits-2174), and the CA's
-# leaf door has to be reachable from qits-egress, which lives on qits-net because its own callers
-# (qits-edge) dial its wire alias there. A private service on qits-private is reachable only through
-# the private edge, which qits-net cannot reach (qits-egress timed out dialling it, 2026-11-25), while
-# a public host is reachable from both networks through the public edge. Every door still checks
-# its caller: the leaf door takes qits:system plus the egress requester, rotate takes qits:admin,
-# and the anchors door serves only public certificates.
-exposure: public
+# PRIVATE (qits-2746, umbrella qits-2737): served by qits-edge-private and qits-edge-overlay only,
+# reached through the WireGuard tunnel or the qits-private overlay. A service sits on exactly one
+# network (qits-2174), and this one was public only because qits-egress, its leaf door's caller,
+# lived on qits-net; egress is private since qits-2745. Every caller now resolves through the
+# private edge's DNS:
+#   - qits-egress: the leaf door (POST /certificates/api/leaves), the anchors its TLS self-check
+#     trusts, and its own workload certificate;
+#   - the private services' qits-trust-core anchors pollers and workload certificates (projects, ci,
+#     agents, workspaces, deployments, qits-edge-private and qits-edge-overlay), through the VIP;
+#   - `qits certificate issue` and `keep` in CI and workspace containers (the VIP or 100.96.0.1),
+#     and on workstations through the network-access companion.
+# The public edge, which stays on qits-net, no longer reaches it: its anchors poller and workload
+# certificate fail with one WARN each, harmless while its Hetzner path is dormant (qits-2784,
+# qits-2802). What this service dials itself (idp, observability) keeps working from qits-private.
+# Every door still checks its caller: the leaf door takes qits:system plus the egress requester,
+# rotate takes qits:admin, and the anchors door serves only public certificates. There is no
+# database, so nothing moves. Revert: delete this line.
+exposure: private
 
 # NO DATABASE. One service client: idp:client is this application's own qits-idp client,
 # `<env>-qits-certificates`, the bearer the telemetry exporters present.
