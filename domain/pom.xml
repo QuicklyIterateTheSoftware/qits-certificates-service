@@ -45,6 +45,11 @@
             <artifactId>jackson-databind</artifactId>
         </dependency>
         <dependency>
+            <!-- Ids.newId() mints the anchor id (qits-2910). -->
+            <groupId>${project.groupId}</groupId>
+            <artifactId>qits-id-core</artifactId>
+        </dependency>
+        <dependency>
             <!-- Pure unit tests. -->
             <groupId>io.quarkus</groupId>
             <artifactId>quarkus-junit</artifactId>

@@ -45,7 +45,9 @@
         <surefire-plugin.version>3.5.4</surefire-plugin.version>
         <failsafe-plugin.version>${surefire-plugin.version}</failsafe-plugin.version>
         <jandex-plugin.version>3.4.0</jandex-plugin.version>
-        <qits.arch-rules.version>2026.1113.14706</qits.arch-rules.version>
+        <qits.arch-rules.version>2026.1130.202517</qits.arch-rules.version>
+        <!-- The v7 id generator (qits-2910): Ids.newId() mints a time-ordered UUID. -->
+        <qits.id-core.version>2026.1130.202517</qits.id-core.version>
         <!-- Machine identity: the rollout gate every sibling shares. -->
         <qits.auth-core.version>2026.1129.90331</qits.auth-core.version>
         <!-- Caller stamping on inbound and outbound HTTP. -->
@@ -79,6 +81,11 @@
                 <groupId>${project.groupId}</groupId>
                 <artifactId>qits-arch-rules</artifactId>
                 <version>${qits.arch-rules.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>qits-id-core</artifactId>
+                <version>${qits.id-core.version}</version>
             </dependency>
             <dependency>
                 <groupId>${project.groupId}</groupId>

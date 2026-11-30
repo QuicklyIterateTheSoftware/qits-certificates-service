@@ -57,6 +57,9 @@ them; never move them by hand.
   `@DefaultBean`; the suite's `support/TestClock` replaces it, and `support/Ca` stages the volume
   (empty, a fresh boot, or the fixture anchors with the clock pinned). The daily job is off in
   `%test` (`quarkus.scheduler.enabled=false`); tests call `Anchors.tick()` themselves.
+- **New ids are UUIDv7**: mint them with `eu.wohlben.qits.id.Ids.newId()`; a SQL backfill that mints
+  ids uses `uuidv7()`. `UUID.randomUUID()` only for secrets, nonces or kept prefixes, under
+  `@RandomUuid` (qits-2910).
 
 ## Generated files, and how to regenerate each
 

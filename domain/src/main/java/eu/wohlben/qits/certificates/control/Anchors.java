@@ -1,5 +1,6 @@
 package eu.wohlben.qits.certificates.control;
 
+import eu.wohlben.qits.id.Ids;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import java.nio.charset.StandardCharsets;
@@ -13,7 +14,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
 
@@ -267,7 +267,7 @@ public class Anchors {
     }
     AnchorState state =
         new AnchorState(
-            UUID.randomUUID().toString(),
+            Ids.newId().toString(),
             status,
             now,
             activatesAt,
