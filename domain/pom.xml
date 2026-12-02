@@ -6,7 +6,7 @@
     <parent>
         <groupId>eu.wohlben.qits</groupId>
         <artifactId>qits-certificates</artifactId>
-        <version>2026.1130.224921</version>
+        <version>2026.1202.91233</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
     <!-- The domain: the certificate authority (control/). No datasource, no persistence unit, no
