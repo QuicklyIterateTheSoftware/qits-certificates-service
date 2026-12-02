@@ -35,6 +35,11 @@ resources: idp:client
 
 health_path: /certificates/q/health/ready
 
+# THE MEMORY CEILING (qits-2986). The swarm service's --limit-memory; the native image sizes
+# its maximum heap at 80% of it, so it bounds heap and RSS together. Sized from the old
+# generation the service held on 2026-12-02; raise it if the service restarts on OOM.
+memory: 128m
+
 # THE CA'S ONLY STORE: the anchors' certificates, keys and states, on the private volume
 # `qits-certificates-ca`, mounted at /work/ca (docker/Dockerfile creates it, uid 1001, mode 0700).
 volumes: private:ca:/work/ca
