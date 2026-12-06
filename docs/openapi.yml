@@ -41,6 +41,15 @@ components:
           type: string
         anchorId:
           type: string
+    HolderDto:
+      type: object
+      properties:
+        holder:
+          type: string
+        serial:
+          type: string
+        seenAt:
+          $ref: "#/components/schemas/Instant"
     Instant:
       type: string
       format: date-time
@@ -71,6 +80,52 @@ components:
           type: string
         name:
           type: string
+    PublicCertificateDto:
+      type: object
+      properties:
+        kind:
+          type: string
+        serial:
+          type: string
+        names:
+          type: array
+          items:
+            type: string
+        notBefore:
+          $ref: "#/components/schemas/Instant"
+        notAfter:
+          $ref: "#/components/schemas/Instant"
+        issuer:
+          type: string
+        staging:
+          type: boolean
+        certificate:
+          type: string
+        chain:
+          type: string
+        key:
+          type: string
+    PublicCertificateStatusDto:
+      type: object
+      properties:
+        serial:
+          type: string
+        names:
+          type: array
+          items:
+            type: string
+        notBefore:
+          $ref: "#/components/schemas/Instant"
+        notAfter:
+          $ref: "#/components/schemas/Instant"
+        staging:
+          type: boolean
+        mode:
+          type: string
+        holders:
+          type: array
+          items:
+            $ref: "#/components/schemas/HolderDto"
     WorkloadCertificateDto:
       type: object
       properties:
@@ -201,6 +256,78 @@ paths:
       security:
       - SecurityScheme:
         - qits:system
+  /certificates/api/public-certificate:
+    get:
+      summary: "The public certificate with its key; on the 8443 TLS listener only,\
+        \ for an application's qits:system bearer"
+      operationId: getPublicCertificate
+      parameters:
+      - name: If-None-Match
+        in: header
+        schema:
+          type: string
+      responses:
+        "200":
+          description: "The certificate, its chain and its key. ETag is the quoted\
+            \ serial."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicCertificateDto"
+        "304":
+          description: If-None-Match names the current serial
+        "401":
+          description: No bearer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "403":
+          description: Not an application's qits:system bearer; error names why
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "404":
+          description: Asked on plain HTTP (8080) rather than the 8443 TLS listener
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "503":
+          description: No public certificate is held yet
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+      tags:
+      - Public Certificate Resource
+      security:
+      - SecurityScheme: []
+  /certificates/api/public-certificate/status:
+    get:
+      summary: "The public certificate's serial, names, validity, mode and holders;\
+        \ never the key"
+      operationId: getPublicCertificateStatus
+      responses:
+        "200":
+          description: The status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicCertificateStatusDto"
+        "401":
+          description: No bearer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "403":
+          description: Not Allowed
+      tags:
+      - Public Certificate Resource
+      security:
+      - SecurityScheme: []
   /certificates/api/workload-certificates:
     post:
       summary: "Sign a client certificate for the caller's own principal, for a CSR's\

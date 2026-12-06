@@ -3,6 +3,122 @@
   "provider": "qits-certificates",
   "states": [
     {
+      "name": "a holder of the current public certificate",
+      "slug": "a-holder-of-the-current-public-certificate",
+      "params": {
+        "authorization": "Bearer contract-system-token",
+        "serial": "d62b29e2c36936029d1da2921bb6e5"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getPublicCertificate",
+          "method": "GET",
+          "path": "/certificates/api/public-certificate",
+          "headers": {
+            "Authorization": "{authorization}",
+            "If-None-Match": "\"{serial}\""
+          },
+          "status": 304,
+          "responseHeaders": {
+            "ETag": "\"d62b29e2c36936029d1da2921bb6e5\""
+          },
+          "file": "a-holder-of-the-current-public-certificate/getPublicCertificate.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a public certificate is held",
+      "slug": "a-public-certificate-is-held",
+      "params": {
+        "authorization": "Bearer contract-system-token",
+        "serial": "d62b29e2c36936029d1da2921bb6e5"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getPublicCertificate",
+          "method": "GET",
+          "path": "/certificates/api/public-certificate",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "responseHeaders": {
+            "Cache-Control": "no-store",
+            "ETag": "\"d62b29e2c36936029d1da2921bb6e5\""
+          },
+          "file": "a-public-certificate-is-held/getPublicCertificate.json",
+          "frozen": {
+            "ids": [],
+            "instants": [
+              "$.notBefore",
+              "$.notAfter"
+            ],
+            "strings": [
+              "$.issuer",
+              "$.certificate",
+              "$.chain",
+              "$.key"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getPublicCertificateStatus",
+          "method": "GET",
+          "path": "/certificates/api/public-certificate/status",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "a-public-certificate-is-held/getPublicCertificateStatus.json",
+          "frozen": {
+            "ids": [],
+            "instants": [
+              "$.notBefore",
+              "$.notAfter"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "an agent asks for the public certificate",
+      "slug": "an-agent-asks-for-the-public-certificate",
+      "params": {
+        "authorization": "Bearer contract-agent-token",
+        "serial": "d62b29e2c36936029d1da2921bb6e5"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getPublicCertificate",
+          "method": "GET",
+          "path": "/certificates/api/public-certificate",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 403,
+          "file": "an-agent-asks-for-the-public-certificate/getPublicCertificate.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
       "name": "leaf issued",
       "slug": "leaf-issued",
       "params": {
@@ -49,6 +165,49 @@
           },
           "status": 400,
           "file": "leaf-name-refused/issueLeaf.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "no public certificate yet",
+      "slug": "no-public-certificate-yet",
+      "params": {
+        "authorization": "Bearer contract-system-token",
+        "serial": "d62b29e2c36936029d1da2921bb6e5"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getPublicCertificate",
+          "method": "GET",
+          "path": "/certificates/api/public-certificate",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 503,
+          "file": "no-public-certificate-yet/getPublicCertificate.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getPublicCertificateStatus",
+          "method": "GET",
+          "path": "/certificates/api/public-certificate/status",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "file": "no-public-certificate-yet/getPublicCertificateStatus.json",
           "frozen": {
             "ids": [],
             "instants": [],

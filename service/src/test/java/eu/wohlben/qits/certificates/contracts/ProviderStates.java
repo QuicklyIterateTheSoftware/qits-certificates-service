@@ -56,6 +56,41 @@ public class ProviderStates {
   /** A workload sends something that is not a CSR. */
   public static final String WORKLOAD_CSR_REFUSED = "workload csr refused";
 
+  /**
+   * The public certificate is held, and an application asks for it with its key (qits-3257). The
+   * three public-certificate state names are the Go {@code tlscert} consumer's; each hands back
+   * {@code authorization} (the whole header value to send) and {@code serial}.
+   */
+  public static final String PUBLIC_CERTIFICATE_SERVED = "a public certificate is held";
+
+  /** The public certificate is held, and the application already has this serial. */
+  public static final String PUBLIC_CERTIFICATE_UNCHANGED = "a holder of the current public certificate";
+
+  /** The public certificate is held, and an agent asks for its key. */
+  public static final String PUBLIC_CERTIFICATE_REFUSED = "an agent asks for the public certificate";
+
+  /** No public certificate is held yet. */
+  public static final String NO_PUBLIC_CERTIFICATE = "no public certificate yet";
+
+  /** The bearer the public-certificate states hand out: qits-edge's service client. */
+  public static final String SYSTEM_TOKEN = "Bearer contract-system-token";
+
+  /** The bearer the refused state hands out: an agent. */
+  public static final String AGENT_TOKEN = "Bearer contract-agent-token";
+
+  /** The serial the no-certificate state hands out: the fixture's, which is not held there. */
+  static final String FIXTURE_SERIAL = "d62b29e2c36936029d1da2921bb6e5";
+
+  /** An agent's token: qits:system, but not an application. */
+  public static final Caller AGENT =
+      new Caller(
+          "6fe232fc-0000-4000-8000-000000000001",
+          List.of(Roles.SYSTEM, "qits:agent"),
+          Map.of(
+              "sub", "6fe232fc-0000-4000-8000-000000000001",
+              "groups", List.of(Roles.SYSTEM, "agents/6fe232fc-0000-4000-8000-000000000001"),
+              "project", "8273c743-e0bb-4d93-90d4-391aa10d9151"));
+
   /** The service client the workload states call as: qits-edge in the suite's environment. */
   public static final Caller WORKLOAD_SERVICE =
       new Caller(
@@ -89,14 +124,22 @@ public class ProviderStates {
    * Who calls: a {@code sub}, the roles it holds and, for a door that reads them, its token's
    * claims (null: a principal with no claims, as every leaf and anchors state has).
    */
-  public record Caller(String subject, List<String> roles, Map<String, Object> claims) {
+  public record Caller(
+      String subject, List<String> roles, Map<String, Object> claims, String fixedAuthorization) {
 
     public Caller(String subject, List<String> roles) {
-      this(subject, roles, null);
+      this(subject, roles, null, null);
+    }
+
+    public Caller(String subject, List<String> roles, Map<String, Object> claims) {
+      this(subject, roles, claims, null);
     }
 
     /** The {@code Authorization} value this caller sends ({@link ContractCallers}). */
     public String authorization() {
+      if (fixedAuthorization != null) {
+        return fixedAuthorization;
+      }
       String[] held = roles.toArray(String[]::new);
       return claims == null
           ? ContractCallers.caller(subject, held)
@@ -123,6 +166,8 @@ public class ProviderStates {
 
   @Inject TestEntropy entropy;
 
+  @Inject eu.wohlben.qits.certificates.publiccert.PublicCertificateStage publicStage;
+
   private volatile Caller caller = OPERATOR_CALLER;
 
   public ProviderStates() {
@@ -134,6 +179,10 @@ public class ProviderStates {
     states.put(WORKLOAD_CERTIFICATE_ISSUED, () -> pinnedAnchor(WORKLOAD_SERVICE));
     states.put(WORKLOAD_CERTIFICATE_REFUSED, () -> pinnedAnchor(PERSON));
     states.put(WORKLOAD_CSR_REFUSED, () -> pinnedAnchor(WORKLOAD_SERVICE));
+    states.put(PUBLIC_CERTIFICATE_SERVED, () -> publicCertificate(true, WORKLOAD_SERVICE, SYSTEM_TOKEN));
+    states.put(PUBLIC_CERTIFICATE_UNCHANGED, () -> publicCertificate(true, WORKLOAD_SERVICE, SYSTEM_TOKEN));
+    states.put(PUBLIC_CERTIFICATE_REFUSED, () -> publicCertificate(true, AGENT, AGENT_TOKEN));
+    states.put(NO_PUBLIC_CERTIFICATE, () -> publicCertificate(false, WORKLOAD_SERVICE, SYSTEM_TOKEN));
   }
 
   /** The caller of the state set up last. */
@@ -202,5 +251,23 @@ public class ProviderStates {
     Map<String, String> params = new TreeMap<>();
     params.put("activeAnchorId", Ca.ACTIVE);
     return new Setup(Collections.unmodifiableMap(params), caller);
+  }
+
+  /**
+   * The committed fixture certificate served (or nothing), no holders, {@code caller} granted the
+   * fixed header value {@code authorization}. Params: {@code authorization} and {@code serial}
+   * (the fixture's, also when nothing is held).
+   */
+  private Setup publicCertificate(boolean served, Caller caller, String authorization) {
+    ca.stage(Ca.ACTIVE);
+    entropy.reset();
+    publicStage.empty();
+    String[] roles = caller.roles().toArray(String[]::new);
+    ContractCallers.named(authorization, caller.claims(), roles);
+    Map<String, String> params = new TreeMap<>();
+    params.put("authorization", authorization);
+    params.put("serial", served ? publicStage.serveFixture().serial() : FIXTURE_SERIAL);
+    Caller fixed = new Caller(caller.subject(), caller.roles(), caller.claims(), authorization);
+    return new Setup(Collections.unmodifiableMap(params), fixed);
   }
 }

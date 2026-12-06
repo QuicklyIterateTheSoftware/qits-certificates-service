@@ -27,6 +27,7 @@ class ApiWireReflectionTest {
     nested.addAll(List.of(AnchorsWire.class.getDeclaredClasses()));
     nested.addAll(List.of(LeavesWire.class.getDeclaredClasses()));
     nested.addAll(List.of(WorkloadsWire.class.getDeclaredClasses()));
+    nested.addAll(List.of(PublicCertificateWire.class.getDeclaredClasses()));
     assertTrue(nested.size() >= 8, "the sweep found only " + nested.size() + " wire types");
     for (Class<?> type : nested) {
       assertTrue(

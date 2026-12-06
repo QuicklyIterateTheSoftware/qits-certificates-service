@@ -104,8 +104,12 @@ anchor is loaded and its key reads back, so:
 | `POST /certificates/api/leaves` | `qits:system`, plus the requester list | Body `{"csr":"<PKCS#10 PEM>"}`: 201 `{"certificate","chain","serial","notAfter","anchorId"}` (the chain is the leaf, then the ACTIVE anchor). 400 `{"error":"name refused","name"}` for a refused name, 400 `{"error":"<reason>"}` for any other CSR fault, 403 `{"error":"not a leaf requester"}`, 503 while no anchor is ACTIVE. See "Leaves" below. |
 | `POST /certificates/api/workload-certificates` | `@Authenticated` (any platform bearer) | Body `{"csr":"<PKCS#10 PEM>"}`: 201 `{"certificate","chain","serial","notAfter","anchorId","principal"}`, a client certificate for the caller's own principal. 400 `{"error":"<reason>"}` for a CSR fault, 401 without a bearer, 403 `{"error":"<reason>"}` for a token that may not have one, 503 while no anchor is ACTIVE. See "Workload certificates" below. |
 
+| `GET /certificates/api/public-certificate` | `qits:system` + principal `application:<app>`, 8443 only | The public certificate with its key (A1, qits-3257). See "The key listener and its APIs". |
+| `GET /certificates/api/public-certificate/status` | `@Authenticated` | Its status and holders, never the key (A2). |
+
 No answer, log line, health check or error body ever carries a `PRIVATE KEY` PEM block
-(`NoPrivateKeyTest` calls every door on every path and scans bodies, headers and the log).
+(`NoPrivateKeyTest` calls every door on every path and scans bodies, headers and the log). The one
+exception is A1's 200 body on 8443, which is that API's purpose.
 
 Health is at `/certificates/q/health/{live,ready}`, and the API document at
 `/certificates/q/openapi` (browsable at `/certificates/q/swagger-ui`).
@@ -245,6 +249,37 @@ Bouncy Castle is registered as a JCA provider (`quarkus.security.security-provid
 acme4j asks for it by name. It is added after the JDK's providers, so the CA's keys and signatures
 stay SunEC's.
 
+### The key listener and its APIs (qits-3257)
+
+The service listens on **8443 with TLS** beside plain 8080. Its server certificate is a platform-CA
+leaf it issues to itself for its wire alias `<env>-qits-certificates`
+(`tls/OwnServerCertificate`), so a consumer verifies it with the anchors from `GET
+/certificates/api/anchors`. The key stays in memory. A new leaf is issued at startup, whenever none
+is held, and after two thirds of its life, without a restart.
+
+| API | Path | Ports | Caller |
+|---|---|---|---|
+| A1 | `GET /certificates/api/public-certificate` | 8443 only (8080: 404, before auth) | `qits:system` and the workload principal `application:<app>` |
+| A2 | `GET /certificates/api/public-certificate/status` | 8080 and 8443 | any authenticated caller |
+
+**A1** answers the certificate with its key: `{kind, serial, names, notBefore, notAfter, issuer,
+staging, certificate, chain, key}` (key PKCS#8 PEM), `ETag: "<serial>"`, `Cache-Control: no-store`.
+`If-None-Match: "<serial>"` gets 304. 503 `{"error":"no certificate yet"}` while none is held. An
+exchanged token, a person, an agent or a project gets 403. Every answer writes one audit line,
+`certificates decision=SERVED|NOT_MODIFIED|REFUSED kind=public principal=<p> serial=<s>`, never the
+key. A 200 or 304 records the caller as a **holder** of that serial (`certificates_holder`).
+
+**A2** answers `{serial, names, notBefore, notAfter, staging, mode, holders[{holder, serial,
+seenAt}]}`, never the key.
+
+**E1 `CertificateIssued`** is published once per new serial, in both modes: `{kind, serial,
+previousSerial, names, addedNames, removedNames, notBefore, notAfter, staging, source}` with source
+`IMPORTED` or `ORDERED`. It goes through the bus (inline, else the outbox). A serial recorded but not
+announced, after a crash, is announced at the next start.
+
+`NoPrivateKeyTest` has one narrow exemption: the body of A1's 200 on 8443 to an application. Its
+headers, every log line, and A1 on 8080 or for any other caller are still scanned.
+
 ## Contracts
 
 The provider golden masters under `golden-masters/` (published as
@@ -260,6 +295,17 @@ and pin the leaf's randomness (`support/TestEntropy`), so the issued leaf, seria
 included, is the same bytes on every run. `ConsumerPactVerificationTest` verifies the
 consumers' pacts against the same states (none pinned yet: qits-2632's trust-anchors client is the
 first).
+
+The public certificate's states (qits-3257) are the Go `tlscert` consumer's names: `a public
+certificate is held` (200, and A2), `a holder of the current public certificate` (304 with
+`If-None-Match: "{serial}"`), `no public certificate yet` (503, and A2) and `an agent asks for the
+public certificate` (403). Each hands back the params `authorization` (the whole header value to
+send) and `serial`. They serve the committed fixture certificate (`fixtures/public-certificate/`),
+and A1 is recorded on the 8443 listener. Its `certificate`, `chain`, `key` and `issuer` are frozen to
+tokens, so no key is published. A pact interaction for A1 is verified against 8443 too.
+
+The payloads of the events (E1 `CertificateIssued`, E2 `CertificateExpiring`) are golden masters in
+`docs/events/<signature>.json`, written by `contracts/EventGoldenMasterTest`.
 
 ## Build
 

@@ -24,6 +24,8 @@ public class PublicCertificateStage {
 
   @Inject StubAcmeOrders orders;
 
+  @Inject Holders holders;
+
   public Path importDir() {
     return settings.importDir().orElseThrow();
   }
@@ -37,8 +39,47 @@ public class PublicCertificateStage {
     delete(importDir());
     projects.clear();
     serials.clear();
+    holders.clear();
     certificates.forget();
     orders.reset();
+  }
+
+  /** Serves {@code pair} as if the edges' certificate had just been imported. */
+  public PublicCertificate serve(eu.wohlben.qits.certificates.support.PublicPems.Pair pair) {
+    eu.wohlben.qits.certificates.support.PublicPems.writeCurrent(importDir(), pair);
+    try {
+      importer().importOnce();
+    } catch (Exception e) {
+      throw new IllegalStateException(e);
+    }
+    return certificates.current().orElseThrow();
+  }
+
+  @Inject EdgeImport importer;
+
+  /**
+   * Serves the committed fixture ({@code fixtures/public-certificate/}): the same bytes, and so the
+   * same serial, on every run. For the golden masters.
+   */
+  public PublicCertificate serveFixture() {
+    try {
+      Path current = importDir().resolve("current");
+      java.nio.file.Files.createDirectories(current);
+      for (String[] file : new String[][] {{"chain.pem", "lets-encrypt.crt"}, {"key.pem", "lets-encrypt.key"}}) {
+        try (var in =
+            PublicCertificateStage.class.getResourceAsStream("/fixtures/public-certificate/" + file[0])) {
+          java.nio.file.Files.write(current.resolve(file[1]), in.readAllBytes());
+        }
+      }
+      importer.importOnce();
+    } catch (Exception e) {
+      throw new IllegalStateException(e);
+    }
+    return certificates.current().orElseThrow();
+  }
+
+  private EdgeImport importer() {
+    return importer;
   }
 
   static void delete(Path dir) {

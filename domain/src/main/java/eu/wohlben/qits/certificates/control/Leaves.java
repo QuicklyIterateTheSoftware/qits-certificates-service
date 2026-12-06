@@ -150,6 +150,61 @@ public class Leaves {
         pem, pem + anchor.certificatePem(), serial, notAfter, anchor.id(), request.names(), leaf);
   }
 
+  /** The requester an own server leaf is audited under: this service itself. */
+  public static final String SELF = "self";
+
+  /**
+   * Signs a server leaf for this service's own key (qits-3257): the 8443 listener's certificate,
+   * for its wire alias {@code name}. No CSR and no requester list, because nobody outside asks:
+   * the service calls this for itself. Audited as requester {@value #SELF}.
+   *
+   * @throws NoActiveAnchor no anchor is ACTIVE, or the ACTIVE one has expired
+   * @throws AnchorStoreException the ACTIVE anchor's key cannot be read, or signing failed
+   */
+  public Leaf issueOwn(String name, java.security.PublicKey key) {
+    List<String> names = List.of(name);
+    Anchors.Signer signer = anchors.signer().orElse(null);
+    Instant now = clock.instant();
+    if (signer == null) {
+      refused(SELF, names, "no anchor is ACTIVE");
+      throw new NoActiveAnchor("no anchor is ACTIVE");
+    }
+    Anchor anchor = signer.anchor();
+    if (!anchor.notAfter().isAfter(now)) {
+      refused(SELF, names, "the ACTIVE anchor has expired");
+      throw new NoActiveAnchor("the ACTIVE anchor has expired");
+    }
+    LeafPolicy.Request request =
+        new LeafPolicy.Request(
+            org.bouncycastle.asn1.x509.SubjectPublicKeyInfo.getInstance(key.getEncoded()),
+            "RSA".equals(key.getAlgorithm()),
+            names);
+    X509Certificate leaf;
+    String pem;
+    try {
+      leaf =
+          LeafCrypto.sign(
+              anchor,
+              signer.key(),
+              request,
+              now.minus(BACKDATE),
+              policy.notAfter(now, anchor.notAfter()),
+              entropy.secureRandom());
+      pem = AnchorCrypto.certificatePem(leaf);
+    } catch (GeneralSecurityException | IOException e) {
+      refused(SELF, names, "signing failed");
+      throw new AnchorStoreException(
+          "an own leaf could not be signed by anchor "
+              + anchor.id()
+              + ": "
+              + e.getClass().getSimpleName());
+    }
+    String serial = leaf.getSerialNumber().toString(16);
+    Instant notAfter = leaf.getNotAfter().toInstant();
+    audit("ISSUED", SELF, names, serial, anchor.id(), notAfter, null);
+    return new Leaf(pem, pem + anchor.certificatePem(), serial, notAfter, anchor.id(), names, leaf);
+  }
+
   /** The audit line of a caller the door refused before asking here (it lacks {@code qits:system}). */
   public void refusedAtTheDoor(String requester, String reason) {
     refused(requester, List.of(), reason);

@@ -65,6 +65,20 @@ public class ContractCallers implements HttpAuthenticationMechanism {
     return authorization;
   }
 
+  /**
+   * Grants exactly {@code authorization} (a whole header value, any scheme) these claims and roles:
+   * for a provider state that hands its caller's bearer to a consumer as a parameter, the same
+   * value on every run.
+   */
+  public static String named(String authorization, Map<String, Object> claims, String... roles) {
+    String subject = String.valueOf(claims.get("sub"));
+    Arc.container()
+        .instance(ContractCallers.class)
+        .get()
+        .grant(authorization, new Grant(subject, Set.of(roles), new LinkedHashMap<>(claims)));
+    return authorization;
+  }
+
   void grant(String authorization, Grant grant) {
     grants.put(authorization, grant);
   }

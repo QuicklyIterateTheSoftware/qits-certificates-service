@@ -50,6 +50,8 @@ class NoPrivateKeyTest {
 
   @Inject Anchors anchors;
 
+  @Inject eu.wohlben.qits.certificates.publiccert.PublicCertificateStage publicStage;
+
   private final List<String> logged = Collections.synchronizedList(new ArrayList<>());
 
   private final Handler capture =
@@ -92,6 +94,23 @@ class NoPrivateKeyTest {
   }
 
   private final List<String> calls = new ArrayList<>();
+
+  /**
+   * THE ONE EXEMPTION (qits-3257): A1, the public certificate with its key, on the 8443 TLS
+   * listener, to an application's qits:system bearer, carries a key in its BODY. Only that body:
+   * its headers and every log line are still scanned, and the same call on 8080 or by any other
+   * caller is scanned in full by {@link #scan}.
+   */
+  private void scanPublicCertificateWithItsKey(String what, Supplier<Response> call) {
+    Response answer = call.get();
+    calls.add(what);
+    assertEquals(200, answer.statusCode(), what + " answered " + answer.asString());
+    assertEquals("public", answer.jsonPath().getString("kind"), what);
+    assertTrue(answer.jsonPath().getString("key").contains(MARK), what + " is the exempt answer");
+    answer
+        .getHeaders()
+        .forEach(h -> assertFalse(h.getValue().contains(MARK), what + " header " + h.getName()));
+  }
 
   private void scan(String what, Supplier<Response> call, int status) {
     Response answer = call.get();
@@ -190,6 +209,24 @@ class NoPrivateKeyTest {
     scan("GET openapi", () -> given().get("/certificates/q/openapi"), 200);
 
     // The volume refuses the write: 500, and its log line.
+    publicStage.empty();
+    String a1 = PublicCertificateResourceTest.A1;
+    String a2 = PublicCertificateResourceTest.A2;
+    String application = PublicCertificateResourceTest.service("qits-edge");
+    scan("GET public certificate with none", () -> eu.wohlben.qits.certificates.support.KeyListener.https().header("Authorization", application).get(a1), 503);
+    publicStage.serve(PublicCertificateResourceTest.pair());
+    scan("GET public certificate on 8080", () -> given().header("Authorization", application).get(a1), 404);
+    scan("GET public certificate anonymous", () -> eu.wohlben.qits.certificates.support.KeyListener.https().get(a1), 401);
+    scan("GET public certificate as agent", () -> eu.wohlben.qits.certificates.support.KeyListener.https().header("Authorization", PublicCertificateResourceTest.agent()).get(a1), 403);
+    scan("GET public certificate as a person", () -> eu.wohlben.qits.certificates.support.KeyListener.https().header("Authorization", person).get(a1), 403);
+    scanPublicCertificateWithItsKey("GET public certificate", () -> eu.wohlben.qits.certificates.support.KeyListener.https().header("Authorization", application).get(a1));
+    String serial = eu.wohlben.qits.certificates.support.KeyListener.https().header("Authorization", application).get(a1).getHeader("ETag");
+    scan("GET public certificate 304", () -> eu.wohlben.qits.certificates.support.KeyListener.https().header("Authorization", application).header("If-None-Match", serial).get(a1), 304);
+    scan("GET public certificate status", () -> given().header("Authorization", application).get(a2), 200);
+    scan("GET public certificate status on 8443", () -> eu.wohlben.qits.certificates.support.KeyListener.https().header("Authorization", application).get(a2), 200);
+    scan("GET public certificate status anonymous", () -> given().get(a2), 401);
+    publicStage.empty();
+
     ca.stage(Ca.ACTIVE);
     Path dir = ca.directory();
     Path aside = dir.resolveSibling("anchors-aside");
@@ -227,7 +264,7 @@ class NoPrivateKeyTest {
     assertTrue(
         lines.stream().anyMatch(l -> l.contains("certificates decision=ISSUED")),
         "the issuance was audited: " + lines);
-    assertEquals(37, calls.size(), "every door and every path: " + calls);
+    assertEquals(47, calls.size(), "every door and every path: " + calls);
   }
 
   private static Response leaf(String authorization, String body) {

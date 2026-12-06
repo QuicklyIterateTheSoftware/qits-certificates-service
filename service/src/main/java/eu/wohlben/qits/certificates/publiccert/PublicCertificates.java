@@ -25,6 +25,8 @@ public class PublicCertificates {
 
   @Inject PublicSerials serials;
 
+  @Inject IssuedAnnouncer announcer;
+
   private volatile PublicCertificate served;
 
   void start(@Observes @Priority(10) StartupEvent ignored) {
@@ -89,6 +91,8 @@ public class PublicCertificates {
     served = null;
   }
 
-  /** A serial recorded for the first time. */
-  void newSerial(PublicCertificate certificate) {}
+  /** A serial recorded for the first time: CertificateIssued. */
+  void newSerial(PublicCertificate certificate) {
+    announcer.announce(certificate.serial());
+  }
 }

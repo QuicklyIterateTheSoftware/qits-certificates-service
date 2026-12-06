@@ -6,6 +6,7 @@ import au.com.dius.pact.core.model.Interaction;
 import au.com.dius.pact.core.model.Pact;
 import au.com.dius.pact.core.model.ProviderState;
 import au.com.dius.pact.provider.junit5.HttpTestTarget;
+import au.com.dius.pact.provider.junit5.HttpsTestTarget;
 import au.com.dius.pact.provider.junit5.PactVerificationContext;
 import au.com.dius.pact.provider.junit5.PactVerificationInvocationContextProvider;
 import au.com.dius.pact.provider.junitsupport.IgnoreNoPactsToVerify;
@@ -92,6 +93,17 @@ class ConsumerPactVerificationTest {
                 + key);
       }
     }
+    // A1, the certificate with its key, answers only on the 8443 TLS listener (qits-3257).
+    String path =
+        interaction.isSynchronousRequestResponse()
+            ? interaction.asSynchronousRequestResponse().getRequest().getPath()
+            : "";
+    if (path.equals("/certificates/api/public-certificate")) {
+      context.setTarget(
+          new HttpsTestTarget(
+              base.getHost(), eu.wohlben.qits.certificates.support.KeyListener.port(), "/", true));
+      return;
+    }
     context.setTarget(new HttpTestTarget(base.getHost(), base.getPort()));
   }
 
@@ -151,5 +163,25 @@ class ConsumerPactVerificationTest {
   @State(ProviderStates.WORKLOAD_CSR_REFUSED)
   Map<String, String> workloadCsrRefused() {
     return states.params(ProviderStates.WORKLOAD_CSR_REFUSED);
+  }
+
+  @State(ProviderStates.PUBLIC_CERTIFICATE_SERVED)
+  Map<String, String> publicCertificateServed() {
+    return states.params(ProviderStates.PUBLIC_CERTIFICATE_SERVED);
+  }
+
+  @State(ProviderStates.PUBLIC_CERTIFICATE_UNCHANGED)
+  Map<String, String> publicCertificateUnchanged() {
+    return states.params(ProviderStates.PUBLIC_CERTIFICATE_UNCHANGED);
+  }
+
+  @State(ProviderStates.PUBLIC_CERTIFICATE_REFUSED)
+  Map<String, String> publicCertificateRefused() {
+    return states.params(ProviderStates.PUBLIC_CERTIFICATE_REFUSED);
+  }
+
+  @State(ProviderStates.NO_PUBLIC_CERTIFICATE)
+  Map<String, String> noPublicCertificate() {
+    return states.params(ProviderStates.NO_PUBLIC_CERTIFICATE);
   }
 }

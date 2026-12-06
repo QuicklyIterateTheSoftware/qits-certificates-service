@@ -19,7 +19,10 @@ import io.quarkus.runtime.annotations.RegisterForReflection;
       LeavesWire.LeafDto.class,
       LeavesWire.NameRefused.class,
       WorkloadsWire.WorkloadCertificateRequest.class,
-      WorkloadsWire.WorkloadCertificateDto.class
+      WorkloadsWire.WorkloadCertificateDto.class,
+      PublicCertificateWire.PublicCertificateDto.class,
+      PublicCertificateWire.HolderDto.class,
+      PublicCertificateWire.PublicCertificateStatusDto.class
     })
 public final class ApiWireReflection {
 

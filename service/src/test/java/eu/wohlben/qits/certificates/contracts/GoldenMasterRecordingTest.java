@@ -184,7 +184,74 @@ class GoldenMasterRecordingTest {
               400,
               true,
               List.of(),
+              List.of()),
+          // The public certificate (qits-3257), recorded on the 8443 TLS listener. The fixture
+          // certificate is the same bytes every run; its PEMs and issuer are frozen to tokens all
+          // the same, so no private key is published, and the shape is the Go tlscert consumer's.
+          // "chain" comes first: it starts with the certificate, and the earlier token wins a tie.
+          new Interaction(
+              ProviderStates.PUBLIC_CERTIFICATE_SERVED,
+              "getPublicCertificate",
+              "GET",
+              API + "/public-certificate",
+              null,
+              200,
+              true,
+              List.of("ETag", "Cache-Control"),
+              List.of("chain", "certificate", "key", "issuer")),
+          new Interaction(
+              ProviderStates.PUBLIC_CERTIFICATE_UNCHANGED,
+              "getPublicCertificate",
+              "GET",
+              API + "/public-certificate",
+              null,
+              304,
+              true,
+              List.of("ETag"),
+              List.of()),
+          new Interaction(
+              ProviderStates.PUBLIC_CERTIFICATE_REFUSED,
+              "getPublicCertificate",
+              "GET",
+              API + "/public-certificate",
+              null,
+              403,
+              true,
+              List.of(),
+              List.of()),
+          new Interaction(
+              ProviderStates.NO_PUBLIC_CERTIFICATE,
+              "getPublicCertificate",
+              "GET",
+              API + "/public-certificate",
+              null,
+              503,
+              true,
+              List.of(),
+              List.of()),
+          new Interaction(
+              ProviderStates.PUBLIC_CERTIFICATE_SERVED,
+              "getPublicCertificateStatus",
+              "GET",
+              API + "/public-certificate/status",
+              null,
+              200,
+              true,
+              List.of(),
+              List.of()),
+          new Interaction(
+              ProviderStates.NO_PUBLIC_CERTIFICATE,
+              "getPublicCertificateStatus",
+              "GET",
+              API + "/public-certificate/status",
+              null,
+              200,
+              true,
+              List.of(),
               List.of()));
+
+  /** Operations answered only on the 8443 TLS listener (qits-3257). */
+  static final Set<String> TLS_ONLY = Set.of("getPublicCertificate");
 
   private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -232,6 +299,14 @@ class GoldenMasterRecordingTest {
       operation.put("operationId", interaction.operationId());
       operation.put("method", interaction.method());
       operation.put("path", interaction.path());
+      if (setup.params().containsKey("authorization")) {
+        // A state that hands out its bearer: the request headers name the params, as sent.
+        ObjectNode sent = operation.putObject("headers");
+        sent.put("Authorization", "{authorization}");
+        if (interaction.status() == 304) {
+          sent.put("If-None-Match", "\"{serial}\"");
+        }
+      }
       if (interaction.requestBody() != null) {
         operation.set("body", JSON.readTree(interaction.requestBody()));
       }
@@ -253,7 +328,11 @@ class GoldenMasterRecordingTest {
         failures.add("Duplicate interaction " + file);
       }
       written.add(file);
-      check(dir.resolve(file), GoldenJson.render(recorded.body()), update, failures);
+      check(
+          dir.resolve(file),
+          recorded.body().isNull() ? "" : GoldenJson.render(recorded.body()),
+          update,
+          failures);
     }
 
     ObjectNode index = JsonNodeFactory.instance.objectNode();
@@ -294,9 +373,18 @@ class GoldenMasterRecordingTest {
       Interaction interaction, ProviderStates.Setup setup, Map<String, String> committedParams)
       throws IOException {
     Map<String, String> params = setup.params();
-    var request = given().header("Accept", "application/json");
+    var request =
+        (TLS_ONLY.contains(interaction.operationId())
+                ? eu.wohlben.qits.certificates.support.KeyListener.https()
+                : given())
+            .header("Accept", "application/json");
+    if (interaction.status() == 304 && params.containsKey("serial")) {
+      request = request.header("If-None-Match", "\"" + params.get("serial") + "\"");
+    }
     if (interaction.authorized()) {
-      request = request.header("Authorization", setup.caller().authorization());
+      request =
+          request.header(
+              "Authorization", params.getOrDefault("authorization", setup.caller().authorization()));
     }
     if (interaction.requestBody() != null) {
       request = request.contentType("application/json").body(interaction.requestBody());
