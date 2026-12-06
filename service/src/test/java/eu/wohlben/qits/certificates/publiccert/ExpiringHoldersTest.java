@@ -76,6 +76,7 @@ class ExpiringHoldersTest {
     assertEquals("public", event.kind());
     assertEquals("application:qits-mirror", event.holder());
     assertEquals(old.serial(), event.serial());
+    assertEquals(old.chain()[0].getSerialNumber().toString(16), event.serial(), "canonical");
     assertEquals(old.notAfter(), event.notAfter());
     assertEquals(current.serial(), event.currentSerial());
     assertEquals(first, bus.published(CertificateExpiring.class));

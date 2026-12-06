@@ -143,7 +143,7 @@ public class Leaves {
       throw new AnchorStoreException(
           "a leaf could not be signed by anchor " + anchor.id() + ": " + e.getClass().getSimpleName());
     }
-    String serial = leaf.getSerialNumber().toString(16);
+    String serial = Serials.canonical(leaf.getSerialNumber());
     Instant notAfter = leaf.getNotAfter().toInstant();
     audit("ISSUED", requester, request.names(), serial, anchor.id(), notAfter, null);
     return new Leaf(
@@ -199,7 +199,7 @@ public class Leaves {
               + ": "
               + e.getClass().getSimpleName());
     }
-    String serial = leaf.getSerialNumber().toString(16);
+    String serial = Serials.canonical(leaf.getSerialNumber());
     Instant notAfter = leaf.getNotAfter().toInstant();
     audit("ISSUED", SELF, names, serial, anchor.id(), notAfter, null);
     return new Leaf(pem, pem + anchor.certificatePem(), serial, notAfter, anchor.id(), names, leaf);

@@ -89,7 +89,7 @@ public record PublicCertificate(
       chainText.append(pem(certificate));
     }
     return new PublicCertificate(
-        leaf.getSerialNumber().toString(16),
+        eu.wohlben.qits.certificates.control.Serials.canonical(leaf.getSerialNumber()),
         dnsNames(leaf),
         leaf.getNotBefore().toInstant(),
         leaf.getNotAfter().toInstant(),

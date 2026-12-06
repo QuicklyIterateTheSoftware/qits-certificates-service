@@ -105,7 +105,38 @@ class FollowerModeTest {
     importer.importOnce();
 
     assertEquals(Set.copyOf(PLATFORM_NAMES), manager.desiredNames());
-    assertEquals(PublicCertificateManager.Outcome.ORDERED, manager.reconcileSafely());
+    List<String> infos = new java.util.concurrent.CopyOnWriteArrayList<>();
+    java.util.logging.Handler capture =
+        new java.util.logging.Handler() {
+          @Override
+          public void publish(java.util.logging.LogRecord record) {
+            infos.add(
+                record instanceof org.jboss.logmanager.ExtLogRecord ext
+                    ? ext.getFormattedMessage()
+                    : record.getMessage());
+          }
+
+          @Override
+          public void flush() {}
+
+          @Override
+          public void close() {}
+        };
+    java.util.logging.Logger managerLog =
+        java.util.logging.Logger.getLogger(PublicCertificateManager.class.getName());
+    managerLog.addHandler(capture);
+    try {
+      assertEquals(PublicCertificateManager.Outcome.ORDERED, manager.reconcileSafely());
+    } finally {
+      managerLog.removeHandler(capture);
+    }
+    assertTrue(
+        infos.stream()
+            .anyMatch(
+                l ->
+                    l.startsWith("staging proof: installed a staging certificate for")
+                        && l.contains(", ordered because: no certificate. It is never served.")),
+        infos.toString());
     assertEquals(1, orders.placed().size());
     StubAcmeOrders.Placed proof = orders.placed().get(0);
     assertEquals(AcmeSettings.Mode.STAGING, proof.mode());

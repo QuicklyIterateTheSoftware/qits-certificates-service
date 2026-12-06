@@ -27,7 +27,7 @@ public record Anchor(AnchorState state, X509Certificate certificate, String cert
 
   /** The serial number, lower-case hex. */
   public String serial() {
-    return certificate.getSerialNumber().toString(16);
+    return Serials.canonical(certificate.getSerialNumber());
   }
 
   public Instant notBefore() {

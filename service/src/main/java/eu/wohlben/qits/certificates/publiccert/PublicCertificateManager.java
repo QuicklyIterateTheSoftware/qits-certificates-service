@@ -208,8 +208,8 @@ public class PublicCertificateManager {
                   staging,
                   certificates.account(AcmeSettings.Mode.STAGING));
               LOG.infof(
-                  "staging proof: installed a staging certificate for %d names in %s (%s); it is"
-                      + " never served",
+                  "staging proof: installed a staging certificate for %d names in %s, ordered"
+                      + " because: %s. It is never served.",
                   desired.size(), staging, proofDue.get());
             });
     return ordered ? Outcome.ORDERED : (reason.isPresent() ? Outcome.WOULD_ORDER : Outcome.CURRENT);

@@ -120,6 +120,39 @@ class PublicCertificateResourceTest {
   }
 
   @Test
+  void theSerialIsTheCanonicalTextAndIfNoneMatchIgnoresCaseAndLeadingZeros() {
+    PublicPems.Pair pair = pair();
+    PublicCertificate held = stage.serve(pair);
+    String canonical = pair.leaf().getSerialNumber().toString(16);
+    assertEquals(canonical, held.serial());
+    Response answer = KeyListener.https().header("Authorization", service("qits-edge")).get(A1);
+    assertEquals(canonical, answer.jsonPath().getString("serial"));
+    assertEquals("\"" + canonical + "\"", answer.getHeader("ETag"));
+
+    // As tools print it: the DER bytes, a leading zero, upper case.
+    String printed = "00" + canonical.toUpperCase(java.util.Locale.ROOT);
+    for (String tag : List.of("\"" + printed + "\"", "W/\"" + printed + "\"", "\"x\", \"" + printed + "\"")) {
+      assertEquals(
+          304,
+          KeyListener.https()
+              .header("Authorization", service("qits-mirror"))
+              .header("If-None-Match", tag)
+              .get(A1)
+              .statusCode(),
+          tag);
+    }
+    assertEquals(
+        200,
+        KeyListener.https()
+            .header("Authorization", service("qits-mirror"))
+            .header("If-None-Match", "\"" + canonical + "0\"")
+            .get(A1)
+            .statusCode());
+    Response status = given().header("Authorization", service("qits-ci")).get(A2);
+    assertEquals(List.of(canonical, canonical), status.jsonPath().getList("holders.serial"));
+  }
+
+  @Test
   void plainHttpAnswers404EvenToAnApplication() {
     stage.serve(pair());
     Response answer = given().header("Authorization", service("qits-edge")).get(A1);

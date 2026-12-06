@@ -269,6 +269,14 @@ exchanged token, a person, an agent or a project gets 403. Every answer writes o
 `certificates decision=SERVED|NOT_MODIFIED|REFUSED kind=public principal=<p> serial=<s>`, never the
 key. A 200 or 304 records the caller as a **holder** of that serial (`certificates_holder`).
 
+**Serial text.** Every serial this service writes (A1's `serial` and `ETag`, A2, holders,
+`CertificateIssued`, `CertificateExpiring`, the audit lines) has one canonical form: the lower-case
+hex of the serial's unsigned big-endian bytes, with no leading zero digits (`control/Serials`). A
+consumer must derive a serial from a certificate the same way: Java `serialNumber.toString(16)`, Go
+`strings.ToLower(cert.SerialNumber.Text(16))`. Never take it from tool output: openssl prints the
+DER bytes, so `623f14e6…` shows as `0623F14E…`. `If-None-Match` is the one input that accepts other
+spellings: case, leading zeros, `W/` and a list of tags do not matter.
+
 **A2** answers `{serial, names, notBefore, notAfter, staging, mode, holders[{holder, serial,
 seenAt}]}`, never the key.
 

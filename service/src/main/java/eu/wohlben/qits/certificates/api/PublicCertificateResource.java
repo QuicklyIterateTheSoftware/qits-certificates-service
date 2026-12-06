@@ -8,6 +8,7 @@ import eu.wohlben.qits.certificates.api.PublicCertificateWire.PublicCertificateD
 import eu.wohlben.qits.certificates.api.PublicCertificateWire.PublicCertificateStatusDto;
 import eu.wohlben.qits.certificates.control.Leaves;
 import eu.wohlben.qits.certificates.control.LeafPolicy;
+import eu.wohlben.qits.certificates.control.Serials;
 import eu.wohlben.qits.certificates.publiccert.AcmeSettings;
 import eu.wohlben.qits.certificates.publiccert.Holders;
 import eu.wohlben.qits.certificates.publiccert.PublicCertificate;
@@ -76,7 +77,11 @@ public class PublicCertificateResource {
           @Content(
               mediaType = MediaType.APPLICATION_JSON,
               schema = @Schema(implementation = PublicCertificateDto.class)))
-  @APIResponse(responseCode = "304", description = "If-None-Match names the current serial")
+  @APIResponse(
+      responseCode = "304",
+      description =
+          "If-None-Match names the current serial (case and leading zeros of the hex do not"
+              + " matter)")
   @APIResponse(
       responseCode = "401",
       description = "No bearer",
@@ -124,7 +129,7 @@ public class PublicCertificateResource {
     PublicCertificate current = held.get();
     String etag = "\"" + current.serial() + "\"";
     holders.record(principal, current.serial());
-    if (etag.equals(ifNoneMatch == null ? null : ifNoneMatch.strip())) {
+    if (matches(ifNoneMatch, current.serial())) {
       audit("NOT_MODIFIED", principal, current.serial(), null);
       return Response.notModified().header("ETag", etag).header("Cache-Control", "no-store").build();
     }
@@ -166,6 +171,29 @@ public class PublicCertificateResource {
         held == null ? null : held.staging(),
         settings.writer() ? "writer" : "follower",
         holders.all().stream().map(HolderDto::of).toList());
+  }
+
+  /**
+   * Whether {@code If-None-Match} names {@code serial}: any of its entity tags, weak or strong,
+   * quoted or not, whatever the case or leading zeros of the hex ({@link Serials}).
+   */
+  static boolean matches(String ifNoneMatch, String serial) {
+    if (ifNoneMatch == null) {
+      return false;
+    }
+    for (String tag : ifNoneMatch.split(",")) {
+      String value = tag.strip();
+      if (value.startsWith("W/")) {
+        value = value.substring(2);
+      }
+      if (value.length() >= 2 && value.startsWith("\"") && value.endsWith("\"")) {
+        value = value.substring(1, value.length() - 1);
+      }
+      if (Serials.same(value, serial)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** The caller's workload principal, {@code application:<app>} for a service. */

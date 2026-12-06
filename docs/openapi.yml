@@ -87,6 +87,11 @@ components:
           type: string
         serial:
           type: string
+          description: "Canonical serial: lower-case hex of the unsigned big-endian\
+            \ bytes, no leading zero digits (Java serialNumber.toString(16), Go strings.ToLower(cert.SerialNumber.Text(16))).\
+            \ Derive it from the certificate the same way, never from tool output."
+          examples:
+          - 623f14e625db4adbeb0b7f40cea856549e5
         names:
           type: array
           items:
@@ -275,7 +280,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/PublicCertificateDto"
         "304":
-          description: If-None-Match names the current serial
+          description: If-None-Match names the current serial (case and leading zeros
+            of the hex do not matter)
         "401":
           description: No bearer
           content:

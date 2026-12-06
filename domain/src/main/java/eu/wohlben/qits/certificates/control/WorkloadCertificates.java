@@ -153,7 +153,7 @@ public class WorkloadCertificates {
               + ": "
               + e.getClass().getSimpleName());
     }
-    String serial = certificate.getSerialNumber().toString(16);
+    String serial = Serials.canonical(certificate.getSerialNumber());
     Instant issuedNotAfter = certificate.getNotAfter().toInstant();
     audit(
         "ISSUED",

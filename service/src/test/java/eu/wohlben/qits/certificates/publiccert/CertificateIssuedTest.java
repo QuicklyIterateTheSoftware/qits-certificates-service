@@ -51,6 +51,7 @@ class CertificateIssuedTest {
     CertificateIssued issued = events.get(0);
     assertEquals("public", issued.kind());
     assertEquals(first.serial(), issued.serial());
+    assertEquals(first.chain()[0].getSerialNumber().toString(16), issued.serial(), "canonical");
     assertNull(issued.previousSerial());
     assertEquals(List.of("wohlben.eu", "*.wohlben.eu"), issued.addedNames());
     assertEquals(List.of(), issued.removedNames());
