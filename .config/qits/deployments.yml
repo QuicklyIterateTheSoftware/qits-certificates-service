@@ -29,9 +29,12 @@ routes: /certificates
 # database, so nothing moves. Revert: delete this line.
 exposure: private
 
-# NO DATABASE. One service client: idp:client is this application's own qits-idp client,
-# `<env>-qits-certificates`, the bearer the telemetry exporters present.
-resources: idp:client
+# THE PUBLIC CERTIFICATE'S DATABASE (qits-3257): `postgresql:db` holds the project projection, the
+# ACME lease and every served serial; `postgresql:eventstream` the outbox and the claims, so
+# CertificateIssued is never lost. The service client idp:client is this application's own
+# qits-idp client, `<env>-qits-certificates`: the bearer the telemetry exporters, the event bus and
+# the Hetzner calls through qits-egress present.
+resources: postgresql:db:qits_certificates, postgresql:eventstream:qits_certificates_eventstream, idp:client
 
 health_path: /certificates/q/health/ready
 
@@ -42,7 +45,11 @@ memory: 256m
 
 # THE CA'S ONLY STORE: the anchors' certificates, keys and states, on the private volume
 # `qits-certificates-ca`, mounted at /work/ca (docker/Dockerfile creates it, uid 1001, mode 0700).
-volumes: private:ca:/work/ca
+#
+# THE EDGES' CERTIFICATE VOLUME, READ-ONLY (qits-3257 follower mode): the certificate and the ACME
+# account the edges hold today, imported into /work/ca/public so this service serves the same serial
+# and never orders the same names again. Dropped after cutover C2 and one renewal (F4.2).
+volumes: private:ca:/work/ca, shared:qits-edge-letsencrypt:/work/edge-letsencrypt:ro
 
 # The volume has ONE writer: the old container stops before the new one starts. Replicas stay at
 # the default of 1.

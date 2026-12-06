@@ -7,10 +7,13 @@ native, served at `https://certificates.qits.<domain>/certificates` through the 
 It keeps the platform's trust anchors and signs short-lived leaf certificates for the platform
 callers allowed to ask for one (qits-egress first). Other containers trust the anchors it publishes.
 
+It also holds the platform's **public certificate** (qits-3257), the Let's Encrypt certificate the
+edges serve. See "The public certificate".
+
 ## What it holds, and where
 
-**There is no database.** The only store is the private volume `qits-certificates-ca`, mounted at
-`/work/ca`. `docker/Dockerfile` creates that directory owned by uid 1001 with mode 0700, so a new
+The CA's only store is the private volume `qits-certificates-ca`, mounted at `/work/ca`. The public
+certificate (qits-3257) also uses a database; see "The public certificate". `docker/Dockerfile` creates that directory owned by uid 1001 with mode 0700, so a new
 volume starts out the same. The volume has one writer, which is why the deployment is
 `update_order: stop-first` with one replica.
 
@@ -169,6 +172,69 @@ CSR is sent.
       certificates decision=ISSUED kind=workload requester=dev-qits-edge principal=application:qits-edge names=urn:qits:principal:application:qits-edge,dev-qits-edge serial=<hex> anchor=<id> notAfter=2026-11-26T12:00:00Z reason=-
       certificates decision=REFUSED kind=workload requester=<sub> principal=subject:<sub> names=- serial=- anchor=- notAfter=- reason=a person's token
 
+## The public certificate
+
+qits-3257 moves the ACME code out of qits-edge. The module `acme` holds it, unchanged except for
+the package and one addition: every `_acme-challenge` TXT rrset it creates carries the Hetzner
+label `qits-owner=qits-certificates` (qits-dns leaves such rrsets alone). The service side is the
+package `publiccert`.
+
+**Names.** `CertificateNames` as on the edge: the apex, `*.<domain>`, `*.<project>.<domain>` per
+project, `*.<env>.<project>.<domain>` per project with environments, and
+`QITS_CERTIFICATES_ACME_ADDITIONAL_NAMES`. The projects come from `ProjectCreated`,
+`ProjectChanged` and `ProjectDeleted` (local DTO, replay from the epoch) into
+`certificates_project`. The project `qits` is always included. A reconcile runs 30 s after
+startup, every 12 h, and 30 s after a project is created.
+
+**Follower mode, the default** (`qits.certificates.acme.writer=false`). The service orders nothing
+in production. Each minute it imports the edges' certificate and production account key from the
+read-only volume `qits-edge-letsencrypt` (`/work/edge-letsencrypt`), when the serial differs and
+it is not older, and serves it. Each reconcile logs `follower mode: would order: yes|no`. Its one
+order is the **staging proof**: when `public/staging` does not carry the desired names, one order
+from the Let's Encrypt staging directory, with its own staging account. That certificate is never
+served.
+
+**Writer mode** (cutover C2: `writer=true` and `mode=production`). Orders from `mode`'s directory
+when the served certificate is missing, lacks a name, expires within 30 days, or is a staging
+certificate in production mode. `writer=true` alone stays on staging. A production order without
+`writer=true` is refused in code (`LetsEncryptOrders`).
+
+**One order at a time.** The row `certificate` in `certificates_acme_lease`, held for 30 minutes,
+with the decision read again under it.
+
+**DNS-01.** Through qits-egress, `http://<env>-qits-egress:8081/hetzner/v1/`, with this service's
+own `qits` bearer (grant: `.config/qits/egress.yml`, route `hetzner`). Not 8082: qits-egress gets
+its 8082 certificate from this service. The ACME directory is called directly.
+
+**Store.**
+
+    /work/ca/public/
+      production/{versions/<gen>/lets-encrypt.{crt,key}, current -> versions/<gen>}
+      staging/   (the staging proof, never served)
+      acme/production/account.key   (imported from the edges)
+      acme/staging/account.key      (the staging proof's own account)
+
+**Database** (`postgresql:db`, datasource `certificates`, Flyway `db/certificates/migration`):
+`certificates_project`, `certificates_acme_lease`, `certificates_public_serial` (every served
+serial, once). `postgresql:eventstream` is the event bus's outbox and claims.
+
+| Key | Default | |
+|---|---|---|
+| `qits.certificates.acme.writer` | `false` | follower mode |
+| `qits.certificates.acme.mode` | `staging` | `off`, `staging`, `production`: what a writer orders from |
+| `qits.certificates.acme.staging-proof` | `true` | the follower's staging order |
+| `qits.certificates.acme.import-dir` | `/work/edge-letsencrypt` | the edges' volume |
+| `qits.certificates.acme.public-dir` | `/work/ca/public` | |
+| `qits.certificates.acme.additional-names` | none | `QITS_CERTIFICATES_ACME_ADDITIONAL_NAMES` |
+| `qits.certificates.acme.environments` | `${QITS_ENVIRONMENT:dev}` | |
+| `qits.certificates.acme.hetzner-api-url` | `http://${QITS_ENVIRONMENT:dev}-qits-egress:8081/hetzner/v1/` | |
+| `qits.certificates.acme.hetzner-token-file` | none | direct calls only (a seed start) |
+| `qits.certificates.acme.email` | `hostmaster@<domain>` | for a new account |
+
+Bouncy Castle is registered as a JCA provider (`quarkus.security.security-providers=BC`), because
+acme4j asks for it by name. It is added after the JDK's providers, so the CA's keys and signatures
+stay SunEC's.
+
 ## Contracts
 
 The provider golden masters under `golden-masters/` (published as
@@ -187,7 +253,7 @@ first).
 
 ## Build
 
-    ./mvnw verify            # domain + service, the packaged story included
+    ./mvnw verify            # domain, acme, service, the packaged story included
     ./mvnw verify -Dnative   # the same story against the native binary (needs GraalVM 25)
 
 A clone of this repository builds alone. The qits-* jars come from the platform Maven repository

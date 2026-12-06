@@ -6,8 +6,9 @@ it. Add to it as the code grows.
 ## The rule that shapes everything
 
 **A clone of this repo alone builds and tests green.** That means no monorepo, no docker and no
-earlier `mvn install` somewhere else. `./mvnw verify` is the gate. There is no database, so no store
-needs starting. **Never use Testcontainers or a Quarkus dev service.**
+earlier `mvn install` somewhere else. `./mvnw verify` is the gate. The two databases (qits-3257)
+run on an embedded postgres the suite spawns from Maven artifacts (`testdb/EmbeddedPg`,
+`testdb/EmbeddedPgConfigSource`). **Never use Testcontainers or a Quarkus dev service.**
 
 The one exception is the platform Maven repository (`<repositories>` in the root pom), where the
 qits-* jars live. Their versions are pinned exactly in the root pom. qits-maintenance's bumps move
@@ -23,9 +24,14 @@ them; never move them by hand.
   certificates for a `WorkloadRequest` the door decided from the bearer (qits-2756); they reuse
   `LeafPolicy.key` for the CSR and never read its names. Its tests are plain JUnit on a temp directory with a clock they
   move (`AnchorsTest`, `LeavesTest`, `LeafPolicyTest`).
+- `acme/`: the public certificate's ACME order, `CertificateNames` and `PemCertificateStore`,
+  moved from qits-edge (qits-3257). Plain JUnit, no Quarkus.
+- `service/publiccert`: the public certificate (follower import, staging proof, writer, project
+  projection, lease, serials). `AcmeOrders` is the seam to Let's Encrypt; the suite replaces it
+  with `support/StubAcmeOrders`, so **no test ever calls an ACME directory or Hetzner**.
 - `service/`: the deployable. `api` (the doors, `Roles`, `AnchorsWire`, `LeavesWire`,
   `ApiWireReflection`), `health/AnchorsReadiness`, and `rotation` (the startup run and the daily
-  `@Scheduled` job, and the `Clock` and `Entropy` producers). Every Quarkus test lives here.
+  `@Scheduled` job, and the `Entropy` producer). Every Quarkus test lives here.
 
 ## Conventions
 
@@ -53,8 +59,8 @@ them; never move them by hand.
   `KeyPairGenerator` holds one): the native image refuses it in its heap. Make one per call. A leaf
   takes its one from the `Entropy` bean (`SecureRandom::new` in the service), which the suite's
   `support/TestEntropy` pins so a recorded leaf is the same bytes every run.
-- **Time is the injected `java.time.Clock`.** The service produces the system clock as a
-  `@DefaultBean`; the suite's `support/TestClock` replaces it, and `support/Ca` stages the volume
+- **Time is the injected `java.time.Clock`.** qits-eventstream produces the system clock as a
+  `@DefaultBean` (a second one here would be ambiguous); the suite's `support/TestClock` replaces it, and `support/Ca` stages the volume
   (empty, a fresh boot, or the fixture anchors with the clock pinned). The daily job is off in
   `%test` (`quarkus.scheduler.enabled=false`); tests call `Anchors.tick()` themselves.
 - **New ids are UUIDv7**: mint them with `eu.wohlben.qits.id.Ids.newId()`; a SQL backfill that mints

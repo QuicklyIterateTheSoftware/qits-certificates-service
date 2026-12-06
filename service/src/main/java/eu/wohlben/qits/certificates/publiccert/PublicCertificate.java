@@ -1,0 +1,174 @@
+package eu.wohlben.qits.certificates.publiccert;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.StringReader;
+import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.GeneralSecurityException;
+import java.security.KeyPair;
+import java.security.PrivateKey;
+import java.security.cert.CertificateFactory;
+import java.security.cert.X509Certificate;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import org.bouncycastle.asn1.pkcs.PrivateKeyInfo;
+import org.bouncycastle.openssl.PEMKeyPair;
+import org.bouncycastle.openssl.PEMParser;
+import org.bouncycastle.openssl.jcajce.JcaPEMKeyConverter;
+import org.bouncycastle.openssl.jcajce.JcaPEMWriter;
+import org.bouncycastle.openssl.jcajce.JcaPKCS8Generator;
+
+/**
+ * One public certificate with its key, as read from a store generation ({@code
+ * lets-encrypt.crt}, the leaf then its intermediates, and {@code lets-encrypt.key}).
+ *
+ * <p>{@link #toString()} never prints the key.
+ *
+ * @param serial the leaf's serial, lower-case hex
+ * @param names the leaf's DNS names, in certificate order
+ * @param certificatePem the leaf, one PEM block
+ * @param chainPem the leaf and its intermediates
+ * @param keyPem the private key as PKCS#8 PEM
+ */
+public record PublicCertificate(
+    String serial,
+    List<String> names,
+    Instant notBefore,
+    Instant notAfter,
+    String issuer,
+    boolean staging,
+    String certificatePem,
+    String chainPem,
+    String keyPem,
+    PrivateKey key,
+    X509Certificate[] chain) {
+
+  static final String CERTIFICATE_FILE = "lets-encrypt.crt";
+  static final String KEY_FILE = "lets-encrypt.key";
+
+  /** The certificate in {@code dir/current}, or empty when there is none. */
+  static Optional<PublicCertificate> current(Path dir) throws IOException, GeneralSecurityException {
+    Path current = dir.resolve("current");
+    if (!Files.isRegularFile(current.resolve(CERTIFICATE_FILE))
+        || !Files.isRegularFile(current.resolve(KEY_FILE))) {
+      return Optional.empty();
+    }
+    return Optional.of(
+        of(
+            Files.readString(current.resolve(CERTIFICATE_FILE), StandardCharsets.US_ASCII),
+            Files.readString(current.resolve(KEY_FILE), StandardCharsets.US_ASCII)));
+  }
+
+  /**
+   * Parses a chain and its key.
+   *
+   * @throws GeneralSecurityException when the chain is empty or the key is not the leaf's
+   */
+  static PublicCertificate of(String chainPem, String keyPem)
+      throws IOException, GeneralSecurityException {
+    X509Certificate[] chain = chain(chainPem);
+    if (chain.length == 0) {
+      throw new GeneralSecurityException("the certificate file holds no certificate");
+    }
+    X509Certificate leaf = chain[0];
+    KeyPair pair = keyPair(keyPem);
+    if (!Arrays.equals(leaf.getPublicKey().getEncoded(), pair.getPublic().getEncoded())) {
+      throw new GeneralSecurityException("the key is not the certificate's");
+    }
+    String issuer = leaf.getIssuerX500Principal().getName();
+    StringBuilder chainText = new StringBuilder();
+    for (X509Certificate certificate : chain) {
+      chainText.append(pem(certificate));
+    }
+    return new PublicCertificate(
+        leaf.getSerialNumber().toString(16),
+        dnsNames(leaf),
+        leaf.getNotBefore().toInstant(),
+        leaf.getNotAfter().toInstant(),
+        issuer,
+        isStaging(issuer),
+        pem(leaf),
+        chainText.toString(),
+        pkcs8(pair.getPrivate()),
+        pair.getPrivate(),
+        chain);
+  }
+
+  /** Let's Encrypt's staging issuers carry "(STAGING)" in their names. */
+  static boolean isStaging(String issuer) {
+    return issuer.toUpperCase(Locale.ROOT).contains("STAGING");
+  }
+
+  /** Whether every name in {@code wanted} is on this certificate. */
+  boolean covers(Collection<String> wanted) {
+    return names.containsAll(wanted);
+  }
+
+  static X509Certificate[] chain(String pem) throws GeneralSecurityException {
+    Collection<? extends java.security.cert.Certificate> all =
+        CertificateFactory.getInstance("X.509")
+            .generateCertificates(new ByteArrayInputStream(pem.getBytes(StandardCharsets.US_ASCII)));
+    return all.stream().map(X509Certificate.class::cast).toArray(X509Certificate[]::new);
+  }
+
+  static KeyPair keyPair(String pem) throws IOException, GeneralSecurityException {
+    try (PEMParser parser = new PEMParser(new StringReader(pem))) {
+      Object read = parser.readObject();
+      JcaPEMKeyConverter converter = new JcaPEMKeyConverter();
+      if (read instanceof PEMKeyPair pair) {
+        return converter.getKeyPair(pair);
+      }
+      if (read instanceof PrivateKeyInfo info) {
+        throw new GeneralSecurityException(
+            "the key file holds a bare PKCS#8 key; the store writes a key pair");
+      }
+      throw new GeneralSecurityException("the key file holds no key pair");
+    }
+  }
+
+  static List<String> dnsNames(X509Certificate leaf) throws GeneralSecurityException {
+    Collection<List<?>> alternatives = leaf.getSubjectAlternativeNames();
+    List<String> names = new ArrayList<>();
+    if (alternatives != null) {
+      for (List<?> entry : alternatives) {
+        if (Integer.valueOf(2).equals(entry.get(0))) {
+          names.add(entry.get(1).toString());
+        }
+      }
+    }
+    return List.copyOf(names);
+  }
+
+  static String pem(Object value) throws IOException {
+    StringWriter out = new StringWriter();
+    try (JcaPEMWriter writer = new JcaPEMWriter(out)) {
+      writer.writeObject(value);
+    }
+    return out.toString();
+  }
+
+  static String pkcs8(PrivateKey key) throws IOException {
+    return pem(new JcaPKCS8Generator(key, null));
+  }
+
+  @Override
+  public String toString() {
+    return "PublicCertificate[serial="
+        + serial
+        + ", names="
+        + names
+        + ", notAfter="
+        + notAfter
+        + ", staging="
+        + staging
+        + "]";
+  }
+}

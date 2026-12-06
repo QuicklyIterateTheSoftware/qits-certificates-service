@@ -19,8 +19,9 @@ userflows: qits-certificates
 # them: `one ACTIVE anchor` and `one ACTIVE and one PENDING anchor` (qits-2524 C2); the leaves
 # door's states come with C3.
 #
-# No `entities:` and no `database:`: there is no database. No pacts yet: this service calls no
-# provider of its own (the idp's discovery and JWKS reads come with the first protected door).
+# No `entities:`: the public certificate's database (qits-3257) has no JPA entities, only plain
+# JDBC tables. No pacts yet: this service calls no provider of its own (the idp's discovery and
+# JWKS reads come with the first protected door).
 contracts:
   application: qits-certificates
   golden-masters: { from: golden-masters/, packages: [maven] }

@@ -7,6 +7,7 @@ import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.startsWith;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import eu.wohlben.qits.certificates.testdb.EmbeddedPg;
 import eu.wohlben.qits.servicemock.idp.MockIdp;
 import eu.wohlben.qits.userflows.Interactions;
 import eu.wohlben.qits.userflows.NetworkCapture;
@@ -79,12 +80,38 @@ public class CertificatesBootstrapIT {
       // The workload story's service client is dev-qits-edge: the environment its sub is read in.
       overrides.put("qits.certificates.environment", "dev");
       try {
-        overrides.put(
-            "qits.certificates.ca-dir", Files.createTempDirectory("qits-certificates-ca").toString());
+        java.nio.file.Path ca = Files.createTempDirectory("qits-certificates-ca");
+        overrides.put("qits.certificates.ca-dir", ca.toString());
+        // The public certificate (qits-3257): its own directories, no reconcile behind a story.
+        overrides.put("qits.certificates.acme.public-dir", ca.resolve("public").toString());
+        overrides.put("qits.certificates.acme.import-dir", ca.resolve("edge").toString());
+        overrides.put("qits.certificates.acme.reconcile-at-start", "false");
       } catch (IOException e) {
         throw new UncheckedIOException(e);
       }
+      // Both databases on the embedded postgres, as the variables the deployer injects, so the
+      // shipped ${QITS_RESOURCE_*} expressions are the ones resolved. The bus stays dark.
+      overrides.put("QITS_RESOURCE_DB_URL", databaseUrl("qits.test.it.db-url", "certificates_userflow_it"));
+      overrides.put("QITS_RESOURCE_DB_USERNAME", EmbeddedPg.USER);
+      overrides.put("QITS_RESOURCE_DB_PASSWORD", EmbeddedPg.PASSWORD);
+      overrides.put(
+          "QITS_RESOURCE_EVENTSTREAM_URL",
+          databaseUrl("qits.test.it.eventstream-url", "certificates_userflow_eventstream_it"));
+      overrides.put("QITS_RESOURCE_EVENTSTREAM_USERNAME", EmbeddedPg.USER);
+      overrides.put("QITS_RESOURCE_EVENTSTREAM_PASSWORD", EmbeddedPg.PASSWORD);
+      overrides.put("qits.eventstream.enabled", "false");
       return overrides;
+    }
+
+    /** One url per database per JVM, parked in a system property for the other classloaders. */
+    static synchronized String databaseUrl(String property, String database) {
+      String recorded = System.getProperty(property);
+      if (recorded != null) {
+        return recorded;
+      }
+      String url = EmbeddedPg.url(database);
+      System.setProperty(property, url);
+      return url;
     }
   }
 

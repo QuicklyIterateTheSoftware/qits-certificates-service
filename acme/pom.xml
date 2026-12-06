@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>eu.wohlben.qits</groupId>
+        <artifactId>qits-certificates</artifactId>
+        <version>2026.1202.213544</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+    <!-- ACME (qits-3257): one RFC 8555 order with DNS-01 through Hetzner's RRSet API, the public
+         certificate's name set, and the store that holds it. Moved from qits-edge-service's `acme`
+         module; only the package changed, plus the owner label on TXT rrsets. No Quarkus, no
+         scheduling, no policy: the service decides when and whether to order. Internal, not
+         published: `service` builds it from source. -->
+    <artifactId>qits-certificates-acme</artifactId>
+    <name>qits-certificates :: acme</name>
+
+    <dependencies>
+        <dependency>
+            <!-- @RawHttpClient only: a CLASS-retention annotation, so nothing of it is needed at
+                 run time. -->
+            <groupId>${project.groupId}</groupId>
+            <artifactId>qits-http-core</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.shredzone.acme4j</groupId>
+            <artifactId>acme4j-client</artifactId>
+        </dependency>
+        <dependency>
+            <!-- Ids.newId(): the generation directory and scratch symlink names (qits-2910). -->
+            <groupId>${project.groupId}</groupId>
+            <artifactId>qits-id-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.assertj</groupId>
+            <artifactId>assertj-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <artifactId>maven-compiler-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <artifactId>maven-surefire-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+</project>

@@ -18,7 +18,7 @@
     <properties>
         <!-- THIS MODULE OPTS BACK INTO ITS INTEGRATION TESTS (the root pom's default is true), the
              qits-stt shape: the one story boots the packaged artifact against idp.MockIdp — no
-             docker, no database — and it is what proves the anchors in the PACKAGED form, the
+             docker; its databases run on the embedded postgres — and it is what proves the anchors in the PACKAGED form, the
              native binary under `-Dnative`. -->
         <skipITs>false</skipITs>
     </properties>
@@ -29,8 +29,44 @@
             <artifactId>qits-certificates-domain</artifactId>
         </dependency>
         <dependency>
+            <!-- The public certificate's ACME order, names and store (qits-3257). -->
+            <groupId>${project.groupId}</groupId>
+            <artifactId>qits-certificates-acme</artifactId>
+        </dependency>
+        <dependency>
             <groupId>io.quarkus</groupId>
             <artifactId>quarkus-arc</artifactId>
+        </dependency>
+        <dependency>
+            <!-- The public certificate's database (qits-3257): the project projection, the ACME
+                 lease, the serials and the holders, through plain JDBC on the `certificates`
+                 datasource. -->
+            <groupId>io.quarkus</groupId>
+            <artifactId>quarkus-agroal</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.quarkus</groupId>
+            <artifactId>quarkus-jdbc-postgresql</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.quarkus</groupId>
+            <artifactId>quarkus-flyway</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-database-postgresql</artifactId>
+        </dependency>
+        <dependency>
+            <!-- PatientPgDriver, which the datasource block names. -->
+            <groupId>${project.groupId}</groupId>
+            <artifactId>qits-db-core</artifactId>
+        </dependency>
+        <dependency>
+            <!-- The event bus (qits-3257): CertificateIssued and CertificateExpiring through its
+                 outbox, and the project lifecycle through a durable listener. It brings its own
+                 `eventstream` datasource, persistence unit and Flyway lineage. -->
+            <groupId>${project.groupId}</groupId>
+            <artifactId>qits-eventstream</artifactId>
         </dependency>
         <dependency>
             <groupId>io.quarkus</groupId>
@@ -100,6 +136,32 @@
                  yet: qits-2632's trust-anchors client is the first). -->
             <groupId>au.com.dius.pact.provider</groupId>
             <artifactId>junit5</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <!-- A real postgres for the suite, spawned as a child process: no docker. -->
+            <groupId>io.zonky.test</groupId>
+            <artifactId>embedded-postgres</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.zonky.test.postgres</groupId>
+            <artifactId>embedded-postgres-binaries-linux-amd64</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.zonky.test.postgres</groupId>
+            <artifactId>embedded-postgres-binaries-linux-arm64v8</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.zonky.test.postgres</groupId>
+            <artifactId>embedded-postgres-binaries-linux-amd64-alpine</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.zonky.test.postgres</groupId>
+            <artifactId>embedded-postgres-binaries-darwin-arm64v8</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>

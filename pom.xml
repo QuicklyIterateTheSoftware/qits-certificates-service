@@ -8,13 +8,16 @@
 
          It keeps the platform's trust anchors (EC P-384 roots) on its private volume /work/ca and
          signs short-lived leaf certificates for the platform callers allowed to ask for one. See
-         README.md for the design. THERE IS NO DATABASE: every durable fact is a file on the volume.
+         README.md for the design. The CA's durable facts are files on the volume; the public
+         certificate's projection, lease, serials and holders live in its database (qits-3257).
 
-         Two modules, as qits-agents has:
+         Three modules:
 
            domain   the certificate authority itself: keys, anchors, the leaf policy (Bouncy Castle
                     bcpkix for the X.509 and PKCS#10 structures, the JDK's SunEC for every key and
                     every signature).
+           acme     the public certificate's ACME order, name set and store, moved from qits-edge
+                    (qits-3257).
            service  the deployable: health, the REST surface under /certificates/api, and the
                     packaged-artifact stories.
 
@@ -29,6 +32,7 @@
 
     <modules>
         <module>domain</module>
+        <module>acme</module>
         <module>service</module>
     </modules>
 
@@ -60,6 +64,19 @@
              requires and publishes as @userflows/qits-certificates. -->
         <qits.userflows.version>2026.1106.205</qits.userflows.version>
         <qits.service-mock.version>2026.1130.221817</qits.service-mock.version>
+        <!-- The event bus client (qits-3257): CertificateIssued and CertificateExpiring are
+             published through it, and the project lifecycle is consumed through it. The version
+             qits-network-access-service pins. -->
+        <qits.eventstream.version>2026.1204.140914</qits.eventstream.version>
+        <!-- The datasource resilience pair (PatientPgDriver), named by the datasource block. -->
+        <qits.db-core.version>2026.1107.191249</qits.db-core.version>
+        <!-- The ACME client, at the version qits-edge-service pins. -->
+        <acme4j.version>5.1.0</acme4j.version>
+        <assertj.version>3.27.7</assertj.version>
+        <!-- Real PostgreSQL binaries as a maven dependency, spawned by the suite: a clone tests
+             green with NO DOCKER, so no Testcontainers and no dev services. -->
+        <zonky.embedded-postgres.version>2.2.2</zonky.embedded-postgres.version>
+        <zonky.postgres-binaries.version>18.6.0</zonky.postgres-binaries.version>
         <qits.maven.repository.url>https://registry.qits.wohlben.eu/artifacts/maven/maven</qits.maven.repository.url>
         <!-- Integration tests run against a PACKAGED artifact; a plain `mvn verify` skips them. -->
         <skipITs>true</skipITs>
@@ -76,6 +93,39 @@
                 <version>${quarkus.platform.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>io.zonky.test.postgres</groupId>
+                <artifactId>embedded-postgres-binaries-bom</artifactId>
+                <version>${zonky.postgres-binaries.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>io.zonky.test</groupId>
+                <artifactId>embedded-postgres</artifactId>
+                <version>${zonky.embedded-postgres.version}</version>
+                <scope>test</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.shredzone.acme4j</groupId>
+                <artifactId>acme4j-client</artifactId>
+                <version>${acme4j.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.assertj</groupId>
+                <artifactId>assertj-core</artifactId>
+                <version>${assertj.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>qits-eventstream</artifactId>
+                <version>${qits.eventstream.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>qits-db-core</artifactId>
+                <version>${qits.db-core.version}</version>
             </dependency>
             <dependency>
                 <groupId>${project.groupId}</groupId>
@@ -121,6 +171,11 @@
             <dependency>
                 <groupId>${project.groupId}</groupId>
                 <artifactId>qits-certificates-domain</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>qits-certificates-acme</artifactId>
                 <version>${project.version}</version>
             </dependency>
         </dependencies>
