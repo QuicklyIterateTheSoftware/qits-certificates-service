@@ -61,11 +61,12 @@ import java.util.regex.Pattern;
  * answered, and one such name fails the WHOLE order.
  *
  * <p><b>Past the ceiling the project tiers are DROPPED, never the order.</b> See {@link
- * #capped(String, Collection, Map, Collection)}: the set an over-large estate produces is short of
+ * #capped(String, Collection, Map, Collection, Collection)}: the set an over-large estate produces is short of
  * some projects, and it is still an orderable set, because the alternative — the refusal this class
  * used to raise — took the whole reconcile with it, expiry renewal included. The ceiling is further
  * off than it was — ninety-eight env-less projects rather than twenty-four on a three-environment
- * edge — and it is still reachable, so the drop policy stays exactly as it is.
+ * edge — and it is still reachable. Which projects are dropped changed in qits-3257: the newest
+ * first, never the pinned platform project, instead of the end of the sorted slugs.
  *
  * <p>Empty projects and an empty additional list are the ordinary platform and leave the derived
  * set exactly as it was.
@@ -89,7 +90,7 @@ public final class CertificateNames {
    * trimming it.
    *
    * <p>So this class trims first, by whole project tiers — see {@link #capped(String, Collection,
-   * Map, Collection)}. It used to refuse instead, on the reasoning that a local refusal is the
+   * Map, Collection, Collection)}. It used to refuse instead, on the reasoning that a local refusal is the
    * cheaper of the two failures; it is, but only when the alternative is the order. The refusal was
    * raised while BUILDING the name set, which every reconcile does before it knows whether it has
    * anything to order at all, so one project past the ceiling took every renewal with it — and a
@@ -105,7 +106,7 @@ public final class CertificateNames {
    *
    * @param names the SAN list to order, in the order it was built
    * @param droppedProjects the slugs whose tiers were left off to stay inside {@link #MAX_SANS}, in
-   *     the order they were dropped — empty on every ordinary platform, and the alarm {@code
+   *     the keep order (oldest first) — empty on every ordinary platform, and the alarm {@code
    *     EdgeCertificateManager} logs when it is not
    */
   public record Names(Set<String> names, List<String> droppedProjects) {}
@@ -128,43 +129,42 @@ public final class CertificateNames {
   }
 
   /**
+   * The derived set with no pinned project. See {@link #capped(String, Collection, Map, Collection,
+   * Collection)}.
+   */
+  public static Names capped(
+      String domain,
+      Collection<String> environments,
+      Map<String, Boolean> projects,
+      Collection<String> additional) {
+    return capped(domain, environments, projects, additional, List.of());
+  }
+
+  /**
    * The derived wildcard set for these environments and projects, unioned with the configured
    * additional names, capped at {@link #MAX_SANS} by dropping whole project tiers.
    *
-   * <p>The answer keeps the order it was built in — apex, {@code *.<domain>}, the project-door tier
-   * in the slugs' SORTED order, then the per-environment tier of the env-supporting projects in the
-   * same order, then the additional names as written — so the certificate's subject and SAN order
-   * is a property of the configuration and of the projection rather than of a hash seed that
-   * changes with every restart. The project tiers are sorted here rather than taken in arrival
-   * order, so the guarantee does not rest on the caller happening to hand them over sorted, nor on
-   * the map it hands over having a stable iteration order.
+   * <p><b>Which projects stay (qits-3257, a deliberate change from qits-edge).</b> The edge
+   * dropped from the end of the slugs' SORTED order, so a new project named {@code aaa} could push
+   * an older one off the certificate. Here the {@code projects} map's ITERATION ORDER is the keep
+   * order: the caller hands them over oldest first (by the first event that named them). The
+   * {@code pinned} projects (the platform's own, {@code qits}) are kept before all others. Projects
+   * are kept as a PREFIX of that order: once one does not fit, every later one is dropped too, so
+   * a newly created project can never push out an existing one, nor slip past one that did not
+   * fit. A whole project goes at a time: its {@code *.<slug>.<domain>} and every {@code
+   * *.<env>.<slug>.<domain>} together.
    *
-   * <p><b>What over-cap does, and why it is not a refusal.</b> {@code 2 + P + P'·E + A} passes 100
-   * on an estate nobody decided to grow — an env-less estate reaches the ceiling at its
-   * ninety-eighth project, and one where every project has three environments at its twenty-fourth.
-   * Refusing there refused the whole derivation, which happens before the due-check — so an edge
-   * one project over could no longer renew an EXPIRING certificate either, and the platform's only
-   * TLS terminator went dark ninety days later. Projects are therefore dropped until the set fits:
+   * <p>The apex, {@code *.<domain>} and the additional names are never dropped; when they alone
+   * exceed the cap this still throws, and that is a deployment to correct.
    *
-   * <ul>
-   *   <li>in the slugs' sorted order, from the END, so the same estate always drops the same slugs
-   *       and yesterday's certificate is not reshuffled by today's ordering;
-   *   <li>a WHOLE project at a time — its {@code *.<slug>.<domain>} and every {@code
-   *       *.<env>.<slug>.<domain>} go together, because half a project on a certificate is an
-   *       origin that answers in one environment and fails the handshake in the next;
-   *   <li>never the apex, {@code *.<domain>} or an additional name. Those are what the platform
-   *       itself answers on, and they are configuration rather than a projection that grew — so
-   *       when THEY alone exceed the cap this still throws, and that throw is a deployment to
-   *       correct.
-   * </ul>
+   * <p><b>The emitted order does not depend on the keep order:</b> apex, {@code *.<domain>}, the
+   * kept project tiers in the slugs' sorted order, then their per-environment tiers in the same
+   * order, then the additional names as written. So the SAN list is the same for the same kept
+   * set.
    *
-   * @param environments the environment labels this platform offers, which become a tier only
-   *     underneath a project that supports environments
-   * @param projects the projects this platform knows about, slug to whether that project has a tier
-   *     of environments under it; each slug is a DNS label and a value that is not one is refused
-   *     by name, exactly as an environment is
-   * @param additional whole names or names relative to {@code domain}; blanks are dropped and a
-   *     name the derived set already holds is not carried twice
+   * @param projects slug to whether it supports environments (null reads as true), oldest first;
+   *     use a map with a stable iteration order
+   * @param pinned slugs kept before every other project, when present in {@code projects}
    * @throws IllegalArgumentException when the names that are never dropped already exceed {@link
    *     #MAX_SANS}
    */
@@ -172,7 +172,8 @@ public final class CertificateNames {
       String domain,
       Collection<String> environments,
       Map<String, Boolean> projects,
-      Collection<String> additional) {
+      Collection<String> additional,
+      Collection<String> pinned) {
     String root = domain.strip().toLowerCase(Locale.ROOT);
     if (!DNS_NAME.matcher(root).matches()) {
       throw new IllegalArgumentException("ACME domain is not a lowercase DNS name: " + domain);
@@ -200,8 +201,19 @@ public final class CertificateNames {
       throw tooManyFixedNames(undroppable.size(), extras.size());
     }
 
-    List<String> ordered = new ArrayList<>(projectLabels.keySet());
-    Collections.sort(ordered);
+    // The keep order: the pinned projects first, then the caller's order (oldest first).
+    List<String> ordered = new ArrayList<>();
+    for (String slug : pinned) {
+      String label = slug == null ? null : slug.strip().toLowerCase(Locale.ROOT);
+      if (label != null && projectLabels.containsKey(label) && !ordered.contains(label)) {
+        ordered.add(label);
+      }
+    }
+    for (String slug : projectLabels.keySet()) {
+      if (!ordered.contains(slug)) {
+        ordered.add(slug);
+      }
+    }
     LinkedHashMap<String, Boolean> kept = new LinkedHashMap<>();
     LinkedHashSet<String> counted = new LinkedHashSet<>(undroppable);
     List<String> dropped = new ArrayList<>();
@@ -214,32 +226,34 @@ public final class CertificateNames {
         kept.put(project, supportsEnvironments);
         continue;
       }
-      // Once one slug has been dropped every later one goes too, which is what "drop from the end"
-      // means: the kept set is a PREFIX of the sorted order, so it cannot depend on a cheaper slug
-      // happening to sit behind an expensive one. It matters more now that projects cost different
-      // amounts: without this an env-less project could slip past a dropped env-supporting one.
+      // Once one project is dropped every later one goes too: the kept set is a PREFIX of the keep
+      // order, so a newer, cheaper project cannot slip past an older one that did not fit.
       dropped.add(project);
     }
 
+    List<String> keptSorted = new ArrayList<>(kept.keySet());
+    Collections.sort(keptSorted);
     LinkedHashSet<String> names = new LinkedHashSet<>();
     names.add(root);
     names.add("*." + root);
-    // `kept` was filled in the slugs' sorted order, and emitting from it rather than from the
-    // caller's collection is what makes the ORDER as deterministic as the membership: two calls
-    // with the same slugs in different arrival orders are the same SAN list, not merely the same
-    // set. It was true in practice already — EdgeProjects sorts — and a guarantee that holds
-    // because of somebody else's ORDER BY is not one.
-    names.addAll(kept.keySet().stream().map(project -> "*." + project + "." + root).toList());
-    for (Map.Entry<String, Boolean> project : kept.entrySet()) {
-      if (!project.getValue()) {
+    names.addAll(keptSorted.stream().map(project -> "*." + project + "." + root).toList());
+    for (String project : keptSorted) {
+      if (!kept.get(project)) {
         continue;
       }
       for (String environment : environmentLabels) {
-        names.add("*." + environment + "." + project.getKey() + "." + root);
+        names.add("*." + environment + "." + project + "." + root);
       }
     }
     names.addAll(extras);
     return new Names(Collections.unmodifiableSet(names), List.copyOf(dropped));
+  }
+
+  /** Every name of one project's tiers: for the log line that names what was dropped. */
+  public static List<String> tiersOf(
+      String domain, String project, boolean supportsEnvironments, Collection<String> environments) {
+    String root = domain.strip().toLowerCase(Locale.ROOT);
+    return projectTiers(project, supportsEnvironments, labels(environments, "environment"), root);
   }
 
   /**

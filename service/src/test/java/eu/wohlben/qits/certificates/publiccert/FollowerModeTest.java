@@ -168,6 +168,56 @@ class FollowerModeTest {
     assertEquals(Set.copyOf(PLATFORM_NAMES), manager.desiredNames());
   }
 
+  @Test
+  void pastTheCapTheNewestProjectIsDroppedNeverAnOlderOneOrThePlatform() {
+    // With one environment a project costs 2: 2 + 1 + 48 * 2 = 99 names, so 48 projects fit.
+    List<String> logged = new java.util.concurrent.CopyOnWriteArrayList<>();
+    java.util.logging.Handler capture =
+        new java.util.logging.Handler() {
+          @Override
+          public void publish(java.util.logging.LogRecord record) {
+            if (record.getLevel().intValue() >= java.util.logging.Level.SEVERE.intValue()) {
+              logged.add(
+                  record instanceof org.jboss.logmanager.ExtLogRecord ext
+                      ? ext.getFormattedMessage()
+                      : record.getMessage());
+            }
+          }
+
+          @Override
+          public void flush() {}
+
+          @Override
+          public void close() {}
+        };
+    java.util.logging.Logger logger =
+        java.util.logging.Logger.getLogger(PublicCertificateManager.class.getName());
+    logger.addHandler(capture);
+    try {
+      Instant at = now().minus(100, ChronoUnit.DAYS);
+      // Old projects whose slugs sort AFTER the new one, created one per hour.
+      for (int i = 0; i < 48; i++) {
+        listener.onFrame(created(String.format("zz-%02d", i), true, at.plus(i, ChronoUnit.HOURS)));
+      }
+      assertEquals(99, manager.desiredNames().size());
+      logged.clear();
+
+      // A new project whose slug sorts first: it is the one left off.
+      listener.onFrame(created("aaa-new", true, now()));
+      Set<String> names = manager.desiredNames();
+      assertTrue(names.contains("*.qits.wohlben.eu"), "the platform project stays");
+      assertTrue(names.contains("*.zz-00.wohlben.eu") && names.contains("*.zz-47.wohlben.eu"));
+      assertFalse(names.contains("*.aaa-new.wohlben.eu"));
+      assertFalse(names.contains("*.dev.aaa-new.wohlben.eu"));
+      assertTrue(
+          logged.stream()
+              .anyMatch(l -> l.contains("Dropped projects: aaa-new") && l.contains("*.dev.aaa-new.wohlben.eu")),
+          "the ERROR names the dropped tiers: " + logged);
+    } finally {
+      logger.removeHandler(capture);
+    }
+  }
+
   static EventFrame created(String slug, boolean environments, Instant at) {
     return frame(
         "ProjectCreated",

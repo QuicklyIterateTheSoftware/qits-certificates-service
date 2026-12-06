@@ -53,7 +53,11 @@ public class CertificateProjects {
     return slug != null && LABEL.matcher(slug).matches();
   }
 
-  /** The projects present, plus {@value #PLATFORM} (without environments) when no event named it. */
+  /**
+   * The projects present, OLDEST FIRST (by the earliest event that named them), plus {@value
+   * #PLATFORM} (without environments) when no event named it. The order is the keep order of the
+   * 100-name cap.
+   */
   public Map<String, Boolean> projects() {
     Map<String, Boolean> projects = present;
     if (projects.containsKey(PLATFORM)) {
@@ -66,6 +70,9 @@ public class CertificateProjects {
 
   /**
    * Records one lifecycle frame, if it is newer than what the slug holds.
+   *
+   * <p>A slug's first-seen time is the earliest frame that named it, also across a delete and a
+   * later create, so replays in any order give the same keep order.
    *
    * <p>REQUIRES_NEW: the eventstream claim ledger lives in another datasource, and this row commits
    * on its own; a replay of the same frame changes nothing.
@@ -95,10 +102,12 @@ public class CertificateProjects {
           connection.prepareStatement(
               """
               insert into certificates_project
-                (slug, project_id, present, supports_environments, event_id, occurred_at)
-              values (?, ?, ?, ?, ?, ?)
+                (slug, project_id, present, supports_environments, event_id, occurred_at,
+                 first_seen_at)
+              values (?, ?, ?, ?, ?, ?, ?)
               on conflict (slug) do update
-                set project_id = excluded.project_id,
+                set first_seen_at = least(certificates_project.first_seen_at, excluded.first_seen_at),
+                    project_id = excluded.project_id,
                     present = excluded.present,
                     supports_environments = excluded.supports_environments,
                     event_id = excluded.event_id,
@@ -110,6 +119,7 @@ public class CertificateProjects {
         upsert.setBoolean(4, supportsEnvironments);
         upsert.setString(5, eventId);
         upsert.setTimestamp(6, Timestamp.from(occurredAt));
+        upsert.setTimestamp(7, Timestamp.from(occurredAt));
         upsert.executeUpdate();
       }
       present = readAll(connection);
@@ -155,7 +165,7 @@ public class CertificateProjects {
     try (PreparedStatement query =
             connection.prepareStatement(
                 "select slug, supports_environments from certificates_project where present"
-                    + " order by slug");
+                    + " order by first_seen_at, slug");
         ResultSet result = query.executeQuery()) {
       while (result.next()) {
         present.put(result.getString(1), result.getBoolean(2));

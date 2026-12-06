@@ -226,33 +226,53 @@ class CertificateNamesTest {
   }
 
   @Test
-  void theDroppedProjectsAreTheEndOfTheSortedOrderAndTheSameOnesEveryTime() {
-    // Deterministic, and deterministic in the SLUGS rather than in the arrival order: an estate
-    // that has not changed must not reshuffle which projects are covered from one reconcile to the
-    // next, or a name that answered this morning fails its handshake this afternoon.
-    List<String> shuffled = new ArrayList<>(projects(40));
-    Collections.reverse(shuffled);
+  void theNewestProjectsAreDroppedAndTheEmittedOrderIsStillSorted() {
+    // qits-3257: the map's order is the keep order, oldest first. The drop runs from its END,
+    // never from the end of the sorted slugs, so a new project cannot push out an older one.
+    List<String> oldestFirst = new ArrayList<>(projects(40));
+    Collections.reverse(oldestFirst);
 
-    CertificateNames.Names sorted =
+    CertificateNames.Names derived =
         CertificateNames.capped(
-            "wohlben.eu", List.of("prod", "dev"), withEnvironments(projects(40)), List.of());
-    CertificateNames.Names reversed =
-        CertificateNames.capped(
-            "wohlben.eu", List.of("prod", "dev"), withEnvironments(shuffled), List.of());
+            "wohlben.eu", List.of("prod", "dev"), withEnvironments(oldestFirst), List.of());
 
-    assertThat(reversed.droppedProjects()).isEqualTo(sorted.droppedProjects());
-    // `project-9` sorts last among these forty spellings, so it is the far end of the tail that
-    // was dropped — the drop runs from the END of the sorted order, whatever order they arrived in.
-    assertThat(sorted.droppedProjects().getLast()).isEqualTo("project-9");
-    assertThat(sorted.names()).doesNotContain("*.project-9.wohlben.eu");
-    // Exact ORDER, not merely the same set: the SAN list a certificate carries is written in this
-    // order, so an arrival order that permuted it would reorder the names on every restart.
-    assertThat(reversed.names()).containsExactlyElementsOf(sorted.names());
+    assertThat(derived.droppedProjects()).isEqualTo(oldestFirst.subList(32, 40));
+    assertThat(derived.names()).contains("*." + oldestFirst.get(0) + ".wohlben.eu");
+    assertThat(derived.names()).doesNotContain("*." + oldestFirst.get(39) + ".wohlben.eu");
+    // The SAN list is written in sorted order whatever the keep order was.
+    List<String> projectTier =
+        derived.names().stream()
+            .filter(n -> n.matches("\\*\\.project-[0-9]+\\.wohlben\\.eu"))
+            .toList();
+    assertThat(projectTier).isSorted();
+  }
+
+  @Test
+  void aNewProjectNeverPushesOutAnOlderOneOrThePinnedPlatform() {
+    // qits-3257: the platform project is pinned, and the projects keep their age order. The
+    // newest project, alphabetically first, is the one left off; the edge would have dropped
+    // `qits` and the other late-sorting slugs instead.
+    LinkedHashMap<String, Boolean> projects = new LinkedHashMap<>();
+    for (String project : projects(33)) {
+      projects.put(project, true);
+    }
+    projects.put("qits", false);
+    projects.put("aaa-new", true);
+
+    CertificateNames.Names derived =
+        CertificateNames.capped(
+            "wohlben.eu", List.of("prod", "dev"), projects, List.of(), List.of("qits"));
+
+    assertThat(derived.names()).contains("wohlben.eu", "*.wohlben.eu", "*.qits.wohlben.eu");
+    assertThat(derived.names()).contains("*.project-0.wohlben.eu");
+    assertThat(derived.droppedProjects()).containsExactly("project-9", "aaa-new");
+    assertThat(derived.names()).doesNotContain("*.aaa-new.wohlben.eu", "*.dev.aaa-new.wohlben.eu");
+    assertThat(derived.names().size()).isLessThanOrEqualTo(CertificateNames.MAX_SANS);
   }
 
   @Test
   void aCheapProjectBehindADroppedOneIsDroppedToo() {
-    // The kept set is a PREFIX of the sorted order. It matters more now that projects cost
+    // The kept set is a PREFIX of the keep order. It matters more now that projects cost
     // different amounts: without it an env-less slug would slip onto the certificate past an
     // env-supporting one that did not fit, and which projects are covered would depend on the
     // shape of the estate rather than on the slugs.

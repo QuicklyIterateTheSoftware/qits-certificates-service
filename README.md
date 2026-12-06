@@ -184,7 +184,17 @@ project, `*.<env>.<project>.<domain>` per project with environments, and
 `QITS_CERTIFICATES_ACME_ADDITIONAL_NAMES`. The projects come from `ProjectCreated`,
 `ProjectChanged` and `ProjectDeleted` (local DTO, replay from the epoch) into
 `certificates_project`. The project `qits` is always included. A reconcile runs 30 s after
-startup, every 12 h, and 30 s after a project is created.
+startup, every 12 h, and 30 s after a project is created; that debounce is the limit on reconciles
+from project events.
+
+**Past 100 names (a deliberate change from qits-edge).** Let's Encrypt takes at most 100 names.
+The edge dropped whole projects from the end of the slugs' sorted order, so a new project named
+`aaa` could push an older project, or `qits`, off the certificate. Here the apex, `*.<domain>`,
+the additional names and the project `qits` are always kept. The other projects are kept oldest
+first, by the earliest event that named them (`first_seen_at`), as a prefix: once one does not fit,
+every newer one is dropped too. A new project can therefore never push out an existing one. While
+anything is dropped, each reconcile logs an ERROR naming the dropped projects and their names. The
+SAN list is still written in sorted order.
 
 **Follower mode, the default** (`qits.certificates.acme.writer=false`). The service orders nothing
 in production. Each minute it imports the edges' certificate and production account key from the

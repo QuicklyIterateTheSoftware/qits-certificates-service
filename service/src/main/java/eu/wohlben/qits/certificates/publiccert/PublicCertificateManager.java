@@ -143,20 +143,32 @@ public class PublicCertificateManager {
     if (zone.isEmpty()) {
       throw new IllegalStateException("no domain: set QITS_DOMAIN");
     }
+    java.util.Map<String, Boolean> known = projects.projects();
     CertificateNames.Names derived =
         CertificateNames.capped(
             zone,
             settings.environments(),
-            projects.projects(),
-            settings.additionalNames().orElseGet(List::of));
+            known,
+            settings.additionalNames().orElseGet(List::of),
+            List.of(CertificateProjects.PLATFORM));
     if (!derived.droppedProjects().isEmpty()) {
+      // ERROR on every reconcile while anything is dropped: those hosts fail the TLS handshake.
+      List<String> tiers =
+          derived.droppedProjects().stream()
+              .flatMap(
+                  slug ->
+                      CertificateNames.tiersOf(
+                              zone, slug, known.getOrDefault(slug, true), settings.environments())
+                          .stream())
+              .toList();
       LOG.errorf(
-          "The public certificate cannot carry every project: %d project(s) are left off it to stay"
-              + " inside Let's Encrypt's %d names, and their hosts will fail the TLS handshake."
-              + " Dropped: %s.",
+          "The public certificate cannot carry every project: %d project(s), the newest, are left"
+              + " off it to stay inside Let's Encrypt's %d names, and their hosts will fail the TLS"
+              + " handshake. Dropped projects: %s. Dropped names: %s.",
           derived.droppedProjects().size(),
           CertificateNames.MAX_SANS,
-          String.join(", ", derived.droppedProjects()));
+          String.join(", ", derived.droppedProjects()),
+          String.join(", ", tiers));
     }
     if (derived.names().size() > NAMES_WARNING_THRESHOLD) {
       LOG.warnf(
