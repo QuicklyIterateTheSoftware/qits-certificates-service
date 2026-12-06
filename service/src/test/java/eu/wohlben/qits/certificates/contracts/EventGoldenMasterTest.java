@@ -1,6 +1,7 @@
 package eu.wohlben.qits.certificates.contracts;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import eu.wohlben.qits.certificates.events.CertificateExpiring;
 import eu.wohlben.qits.certificates.events.CertificateIssued;
 import eu.wohlben.qits.eventstream.QitsEvent;
 import eu.wohlben.qits.eventstream.control.CanonicalJson;
@@ -39,6 +40,19 @@ class EventGoldenMasterTest {
             AT.plusSeconds(90L * 86400),
             false,
             "IMPORTED",
+            AT));
+  }
+
+  @Test
+  void certificateExpiring() throws Exception {
+    check(
+        new CertificateExpiring(
+            UUID.fromString("3f2b8a10-0000-4000-8000-000000000002"),
+            "public",
+            "application:qits-mirror",
+            "39e2c7d1a0b84f6e9d5c3b2a1f0e9d8c",
+            AT.plusSeconds(5L * 86400),
+            "4a1f0c3be2d95e7781c0aa3d2f6b91e0",
             AT));
   }
 

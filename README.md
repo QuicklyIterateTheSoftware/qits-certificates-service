@@ -277,6 +277,12 @@ previousSerial, names, addedNames, removedNames, notBefore, notAfter, staging, s
 `IMPORTED` or `ORDERED`. It goes through the bus (inline, else the outbox). A serial recorded but not
 announced, after a crash, is announced at the next start.
 
+**E2 `CertificateExpiring`** (qits-3258): a daily pass at 06:00 (`publiccert/ExpiringHolders`)
+publishes `{kind, holder, serial, notAfter, currentSerial}` for each holder whose serial is not the
+current one, from seven days before that serial's `notAfter` until the holder fetches a newer
+serial or the serial expires. The daily repeat covers a lost event. When the current certificate
+itself expires within seven days, the pass logs an ERROR: no newer serial exists.
+
 `NoPrivateKeyTest` has one narrow exemption: the body of A1's 200 on 8443 to an application. Its
 headers, every log line, and A1 on 8080 or for any other caller are still scanned.
 
