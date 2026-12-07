@@ -64,6 +64,14 @@ public class Anchors {
 
   private volatile List<Anchor> anchors = List.of();
 
+  /**
+   * Whether the volume has been read successfully at least once. Until then nothing is held, and
+   * that must never read as an empty volume: readiness says "not loaded", signers find no anchor,
+   * and the state machine reads the volume itself before it does anything (qits-3257 incident
+   * 2026-12-07: a scheduled tick before the startup load made a second ACTIVE anchor).
+   */
+  private volatile boolean loaded;
+
   private volatile Bundle bundle = bundleOf(List.of());
 
   @Inject
@@ -100,16 +108,37 @@ public class Anchors {
     return store.directory();
   }
 
-  /** Re-reads every anchor from the volume, replacing what is held. */
+  /**
+   * Re-reads every anchor from the volume, replacing what is held.
+   *
+   * @throws AnchorStoreException when the volume cannot be listed; what was held stays held, and a
+   *     volume never read stays "not loaded"
+   */
   public synchronized void load() {
-    publish(store.load());
+    List<Anchor> read = store.load();
+    publish(read);
+    loaded = true;
     LOG.infof("anchors loaded from %s: %s", store.directory(), describe(anchors));
+    List<Anchor> active = read.stream().filter(a -> a.status() == AnchorStatus.ACTIVE).toList();
+    if (active.size() > 1) {
+      LOG.errorf(
+          "the volume %s holds %d ACTIVE anchors: %s. Exactly one may be ACTIVE; readiness stays"
+              + " DOWN until the one that signed nothing is moved off %s.",
+          store.directory(),
+          active.size(),
+          String.join(", ", active.stream().map(Anchor::id).toList()),
+          store.directory());
+    }
   }
 
-  /** At startup: {@link #load()}, then {@link #tick()}. A volume fault is logged, not thrown. */
+  /** Whether the volume has been read successfully; until then readiness is DOWN. */
+  public boolean loaded() {
+    return loaded;
+  }
+
+  /** At startup: {@link #tick()}, which reads the volume first. A volume fault is logged, not thrown. */
   public synchronized void start() {
     try {
-      load();
       tick();
     } catch (AnchorStoreException e) {
       LOG.errorf("the anchors could not be started: %s", e.getMessage());
@@ -123,6 +152,9 @@ public class Anchors {
    * @throws AnchorStoreException when the volume refuses a write; what was done before stays done
    */
   public synchronized void tick() {
+    // Always from the volume, under the lock: whoever calls first (the startup run or a scheduled
+    // pass that fired before it) decides on what is on disk, never on an empty memory.
+    load();
     Instant now = clock.instant();
     List<Anchor> held = new ArrayList<>(anchors);
     try {
@@ -145,6 +177,17 @@ public class Anchors {
       active = Optional.of(promoted);
       pending = Optional.empty();
     } else if (active.isEmpty()) {
+      // First boot only on a volume that never held an anchor. Asked of the volume itself, under
+      // the lock; an entry that did not read (corrupt, half-written) is not an empty volume.
+      List<String> entries = store.entries();
+      if (!entries.isEmpty()) {
+        throw new AnchorStoreException(
+            "no ACTIVE or PENDING anchor is readable, but "
+                + store.directory()
+                + " holds "
+                + String.join(", ", entries)
+                + "; no new anchor is made");
+      }
       Anchor made = make(AnchorStatus.ACTIVE, now, now);
       held.add(made);
       LOG.infof("anchor %s made ACTIVE on first boot: %s", made.id(), made.subject());
@@ -198,6 +241,9 @@ public class Anchors {
    * @throws AnchorStoreException when the volume refuses the write
    */
   public synchronized Anchor rotate() {
+    if (!loaded) {
+      throw new AnchorStoreException("the anchors are not loaded yet");
+    }
     Optional<Anchor> pending = first(anchors, AnchorStatus.PENDING);
     if (pending.isPresent()) {
       throw new PendingAnchorExists(pending.get().id());
@@ -223,6 +269,9 @@ public class Anchors {
 
   /** UP when exactly one anchor is ACTIVE and its key reads back as its certificate's. */
   public Readiness readiness() {
+    if (!loaded) {
+      return new Readiness(false, "the anchors are not loaded yet", null);
+    }
     List<Anchor> active = anchors.stream().filter(a -> a.status() == AnchorStatus.ACTIVE).toList();
     if (active.size() != 1) {
       return new Readiness(false, active.size() + " ACTIVE anchors are loaded, not 1", null);
