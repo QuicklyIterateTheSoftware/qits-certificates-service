@@ -26,7 +26,7 @@
          qits-agents-service pins. Exact versions, never ranges: qits-maintenance bumps each one. -->
     <groupId>eu.wohlben.qits</groupId>
     <artifactId>qits-certificates</artifactId>
-    <version>2026.1207.54444</version>
+    <version>2026.1207.73656</version>
     <packaging>pom</packaging>
     <name>qits-certificates</name>
 
