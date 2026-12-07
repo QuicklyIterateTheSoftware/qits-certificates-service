@@ -67,7 +67,7 @@
         <!-- qits-ingress-core (qits-3260): the wildcard certificate on a separate 443 listener
              (qits.ingress.tls.separate-listener), and the gate on every port. Needs the release
              that carries the separate listener (library commit 7f345d4). -->
-        <qits.ingress-core.version>2026.1207.142809</qits.ingress-core.version>
+        <qits.ingress-core.version>2026.1207.153532</qits.ingress-core.version>
         <!-- The event bus client (qits-3257): CertificateIssued and CertificateExpiring are
              published through it, and the project lifecycle is consumed through it. The version
              qits-network-access-service pins. -->
