@@ -111,9 +111,7 @@ public class EdgeImport {
   /** The serial last refused, so the WARN is written once per serial. */
   private volatile String refused;
 
-  /** The edges' serial a writer first saw, and the one it saw last ({@link #watchOnce()}). */
-  private volatile String watchedFirst;
-
+  /** The edges' serial a writer saw last ({@link #watchOnce()}). */
   private volatile String watchedLast;
 
   /**
@@ -133,11 +131,16 @@ public class EdgeImport {
 
   /**
    * Writer mode (cutover C2): nothing is imported, but the read-only mount stays one release as a
-   * check that the edges' volume does not change. A change means an edge still orders, and two
-   * writers order the same names twice (Let's Encrypt allows 5 duplicates a week): an ERROR on each
-   * change. Release C1 (the edges stop ordering) before C2.
+   * check that no edge still orders.
    *
-   * @return whether the edges' certificate changed since this writer first saw it
+   * <p>Since edge release 2 the private edge fetches A1 and copies a newer certificate onto this
+   * volume, so the volume moving to the serial this service serves is EXPECTED: it is this
+   * writer's own certificate coming back, and it is neither reported nor imported. A certificate
+   * on the volume that is neither the one served nor the one seen last is a second writer, and
+   * two writers order the same names twice (Let's Encrypt allows 5 duplicates a week): an ERROR on
+   * each such change.
+   *
+   * @return whether the volume changed this pass to a certificate this service does not serve
    */
   public synchronized boolean watchOnce() throws Exception {
     if (!settings.writer() || settings.importDir().isEmpty()) {
@@ -154,24 +157,31 @@ public class EdgeImport {
                 Files.readString(chainFile, StandardCharsets.US_ASCII),
                 Files.readString(keyFile, StandardCharsets.US_ASCII))
             .serial();
-    if (watchedFirst == null) {
-      watchedFirst = serial;
-      watchedLast = serial;
+    String served = certificates.trusted().map(PublicCertificate::serial).orElse(null);
+    String before = watchedLast;
+    watchedLast = serial;
+    if (before == null) {
       LOG.infof(
-          "writer mode: the edges' volume holds %s; it must not change now that this service orders",
-          serial);
+          "writer mode: the edges' volume holds %s, this service serves %s; only this service's"
+              + " own serial may appear there now",
+          serial, served);
       return false;
     }
-    if (!serial.equals(watchedLast)) {
-      watchedLast = serial;
-      LOG.errorf(
-          "writer mode: the edges' volume changed to %s (it held %s when this writer started). An"
-              + " edge still orders the public certificate, so two writers order the same names."
-              + " Turn this service back to follower mode (QITS_CERTIFICATES_ACME_WRITER=false) or"
-              + " stop the edge's ACME.",
-          serial, watchedFirst);
+    if (serial.equals(before)) {
+      return false;
     }
-    return !serial.equals(watchedFirst);
+    if (serial.equals(served)) {
+      LOG.infof(
+          "writer mode: the edges' volume now holds %s, the certificate this service serves", serial);
+      return false;
+    }
+    LOG.errorf(
+        "writer mode: the edges' volume changed to %s (it held %s), and this service serves %s. An"
+            + " edge still orders the public certificate, so two writers order the same names."
+            + " Turn this service back to follower mode (QITS_CERTIFICATES_ACME_WRITER=false) or"
+            + " stop the edge's ACME.",
+        serial, before, served);
+    return true;
   }
 
   /** Copies the production account key when it is new or changed; written as 0600. */

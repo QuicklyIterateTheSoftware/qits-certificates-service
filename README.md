@@ -221,10 +221,16 @@ writer that holds only that one orders. `writer=true` alone orders from staging 
 staging certificate, which nothing trusts, so never set it alone on the live platform. A production
 order without `writer=true` is refused in code (`LetsEncryptOrders`).
 
-A writer imports nothing, but it keeps reading the edges' volume once a minute. When the serial
-there changes after it started, an edge still orders, and two writers order the same names (Let's
-Encrypt allows 5 duplicates a week): each change logs an ERROR, `writer mode: the edges' volume
-changed to ...`. This is the check the refinement asks for in the release after C2; F4.2 removes the
+A writer imports nothing, but it keeps reading the edges' volume once a minute. Since edge release
+2 the private edge fetches A1 and copies a newer certificate onto that volume, so the volume moving
+to the serial this service serves is expected and only logged at INFO. A change to any other
+certificate means an edge still orders, and two writers order the same names (Let's Encrypt allows
+5 duplicates a week): each such change logs an ERROR, `writer mode: the edges' volume changed to
+...`.
+
+At the switch the writer keeps the imported certificate (it is already in the production store,
+which is the writer's served store) and orders only when the follower would have: its log line
+`follower mode: would order: no` before the switch means no order after it (`WriterCutoverTest`). This is the check the refinement asks for in the release after C2; F4.2 removes the
 mount and the check.
 
 ### The temporary certificate (owner direction 2026-12-07)

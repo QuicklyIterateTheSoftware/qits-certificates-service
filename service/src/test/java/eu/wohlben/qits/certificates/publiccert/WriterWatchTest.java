@@ -31,7 +31,24 @@ class WriterWatchTest {
   EdgeImport writer(boolean writer) {
     EdgeImport importer = new EdgeImport();
     importer.settings = new Settings(writer, dir.resolve("edges"), dir.resolve("public"));
+    importer.certificates = served(null);
     return importer;
+  }
+
+  /** A stand-in that serves {@code serial} (null: nothing). */
+  static PublicCertificates served(PublicPems.Pair pair) {
+    return new PublicCertificates() {
+      @Override
+      public Optional<PublicCertificate> trusted() {
+        try {
+          return pair == null
+              ? Optional.empty()
+              : Optional.of(PublicCertificate.of(pair.chainPem(), pair.keyPem()));
+        } catch (Exception e) {
+          throw new IllegalStateException(e);
+        }
+      }
+    };
   }
 
   @Test
@@ -46,6 +63,22 @@ class WriterWatchTest {
 
     PublicPems.writeCurrent(dir.resolve("edges"), pair());
     assertTrue(importer.watchOnce(), "an edge ordered again: two writers");
+  }
+
+  @Test
+  void theVolumeTakingTheServedCertificateIsExpected() throws Exception {
+    EdgeImport importer = writer(true);
+    PublicPems.writeCurrent(dir.resolve("edges"), pair());
+    assertFalse(importer.watchOnce());
+
+    PublicPems.Pair own = pair();
+    importer.certificates = served(own);
+    PublicPems.writeCurrent(dir.resolve("edges"), own);
+    assertFalse(importer.watchOnce(), "the edge copied this writer's certificate");
+    assertFalse(Files.exists(dir.resolve("public")), "nothing was imported");
+
+    PublicPems.writeCurrent(dir.resolve("edges"), pair());
+    assertTrue(importer.watchOnce(), "another certificate: a second writer");
   }
 
   @Test
