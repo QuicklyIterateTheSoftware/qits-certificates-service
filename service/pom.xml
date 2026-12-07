@@ -96,6 +96,11 @@
             <artifactId>qits-http-core</artifactId>
         </dependency>
         <dependency>
+            <!-- qits-3260: TLS on 443 with the platform certificate, and the gate. -->
+            <groupId>${project.groupId}</groupId>
+            <artifactId>qits-ingress-core</artifactId>
+        </dependency>
+        <dependency>
             <!-- Bearer validation against qits-idp. -->
             <groupId>io.quarkus</groupId>
             <artifactId>quarkus-oidc</artifactId>

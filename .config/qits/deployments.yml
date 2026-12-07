@@ -54,3 +54,24 @@ volumes: private:ca:/work/ca, shared:qits-edge-letsencrypt:/work/edge-letsencryp
 # The volume has ONE writer: the old container stops before the new one starts. Replicas stay at
 # the default of 1.
 update_order: stop-first
+
+# DIRECT INGRESS, ADOPTION (qits-3260, feature qits-3286). The deployer hands this service the
+# platform certificate as two swarm secrets, /run/secrets/qits-tls.crt and .key, named in
+# QITS_TLS_CERT_FILE and QITS_TLS_KEY_FILE, and the served name in QITS_SERVED_HOSTS. It asks THIS
+# service for the pair (8443, the key listener). When this service cannot answer, at a cold boot
+# or while it restarts, the deployer takes the edge's certificate from the volume
+# qits-edge-letsencrypt, mounted read-only at /run/qits/tls, and points the two variables there.
+# So this service deploys with tls: wildcard while it is itself down.
+#
+# With the pair handed over: a second TLS listener on 443 serves the platform certificate, the
+# gate holds on 8080, 8443 and 443 (health and GET /certificates/api/anchors open), CORS for pages
+# under the domain, and 421 on 443 only. 8443 keeps its own certificate and its callers.
+#
+# certificate_reload: restart, because a swarm secret never changes inside a running task: the
+# deployer redeploys the service (stop-first, as above) with each new certificate.
+#
+# No `ingress: direct`: the edges keep the name and proxy to 8080 with a bearer. That cutover is a
+# later release. Revert: delete these lines, or set QITS_INGRESS_TLS_ENABLED=false
+# (`qits deployments settings set`) to keep the certificate and turn direct ingress off.
+tls: wildcard
+certificate_reload: restart

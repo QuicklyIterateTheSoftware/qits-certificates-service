@@ -90,7 +90,9 @@ RUN chmod +x /work/qits-certificates
 # volume mounted over it, so the first deploy's volume starts out exactly so.
 RUN mkdir -p /work/ca && chown 1001:root /work/ca && chmod 0700 /work/ca
 
-EXPOSE 8080
+# 8080 plain, 8443 the key listener (its own platform-CA certificate), 443 the platform
+# certificate once the deployer hands it over (tls: wildcard, qits-3260).
+EXPOSE 8080 8443 443
 USER 1001
 
 # Quarkus binds 127.0.0.1 outside dev mode, which inside a container means nothing can reach it.

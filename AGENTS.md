@@ -43,6 +43,14 @@ them; never move them by hand.
   a JCA provider unless a native build proves that it is needed. If it is, copy qits-edge's setup:
   `quarkus-security` plus `quarkus.security.security-providers=BC`, with bcprov as a direct
   dependency (it already is one).
+- **8443 is the key listener's alone; 443 is qits-ingress-core's** (qits-3260). Keep
+  `quarkus.http.ssl-port=8443` and `quarkus.http.tls-configuration-name=qits-certificates-server`:
+  with `qits.ingress.tls.separate-listener=true` the library serves the platform certificate on a
+  listener of its own and leaves these two keys to the service. Never serve the key on 443
+  (`tls/KeyListenerOnly` asks `WildcardListener.arrivedHere`). Any new `@PermitAll` path needs a
+  line in `qits.ingress.anonymous-paths`, or the gate refuses it once the certificate is handed over.
+  A configuration claim about direct ingress holds only when `ingress/NativeConfigResolutionTest`
+  proves it the native way.
 - **Write a file on the volume by writing a temp file and `rename()`-ing it into place.** The
   service never deletes a directory it cannot read: it logs it at ERROR and skips it.
 - **Roles** are spelled out in each `@RolesAllowed`. Wherever `qits:admin-agent` is admitted,

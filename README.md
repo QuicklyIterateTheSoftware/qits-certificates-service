@@ -259,7 +259,7 @@ is held, and after two thirds of its life, without a restart.
 
 | API | Path | Ports | Caller |
 |---|---|---|---|
-| A1 | `GET /certificates/api/public-certificate` | 8443 only (8080: 404, before auth) | `qits:system` and the workload principal `application:<app>` |
+| A1 | `GET /certificates/api/public-certificate` | 8443 only (8080 and 443: 404, before auth) | `qits:system` and the workload principal `application:<app>` |
 | A2 | `GET /certificates/api/public-certificate/status` | 8080 and 8443 | any authenticated caller |
 
 **A1** answers the certificate with its key: `{kind, serial, names, notBefore, notAfter, issuer,
@@ -293,6 +293,46 @@ itself expires within seven days, the pass logs an ERROR: no newer serial exists
 
 `NoPrivateKeyTest` has one narrow exemption: the body of A1's 200 on 8443 to an application. Its
 headers, every log line, and A1 on 8080 or for any other caller are still scanned.
+
+### Direct ingress (qits-3260)
+
+`tls: wildcard` in `.config/qits/deployments.yml`: the deployer hands the service the platform
+certificate (`QITS_TLS_CERT_FILE`, `QITS_TLS_KEY_FILE`, `QITS_SERVED_HOSTS`), and
+`qits-ingress-core` does what the edges did. This service is the one whose TLS port is taken: 8443
+is the key listener above, with its own platform-CA certificate, and its one caller, the deployer,
+dials `https://<env>-qits-certificates:8443`. Quarkus has one TLS port, so the platform certificate
+gets a listener of the library's own (`qits.ingress.tls.separate-listener=true`).
+
+| Port | Before | With `tls: wildcard` |
+| --- | --- | --- |
+| 8080 | plain; the edges and the trust pollers | unchanged, plus the gate |
+| 8443 | TLS, own platform-CA certificate; the deployer's A1 fetch | unchanged (same certificate, no 421), plus the gate |
+| 443 | none | TLS with the platform certificate, the library's separate listener, same router; 421 for a name not in `QITS_SERVED_HOSTS`; A1 answers 404 |
+
+**The gate** holds on all three ports. It accepts what the edge accepted (`Bearer <JWT>`,
+`qits_tok_` as Bearer or Basic, `Basic oauth2:<JWT>`, `Basic <client id>:<secret>`) and hands on
+`Authorization: Bearer <JWT>`, which the oidc tenant and `@RolesAllowed` read as before. Open
+without a credential: health (`/certificates/q/health/*`, the deployer's probe) and `GET
+/certificates/api/anchors` (`qits.ingress.anonymous-paths`), which the trust pollers read with no
+credential on the wire alias's 8080. No docker realm, no session paths. CORS is on for pages under
+the domain.
+
+**At its own deploy** the deployer asks this service for the pair. When it cannot answer (a cold
+boot, or the stop-first restart), the deployer mounts the edges' volume `qits-edge-letsencrypt` at
+`/run/qits/tls` and takes the pair from there, so the service deploys with `tls: wildcard` while it
+is down. `certificate_reload: restart`: a new certificate redeploys the service, stop-first, so a
+few seconds without the key listener; the deployer falls back to the volume for anything it
+deploys in them.
+
+**Off without a release:** `QITS_INGRESS_TLS_ENABLED=false` (`qits deployments settings set`,
+applied on the next deploy) keeps the certificate and turns all of it off: no 443, no gate.
+
+**Tests.** `ingress/DirectIngressTest` hands the deployer's variables over at run time and checks
+the gate against `MockIdp`: the deployer's A1 fetch on 8443 by the alias, A1 refused on 443 and
+8080, the anchors open everywhere, 421 on 443 only, the two certificates apart.
+`ingress/NativeConfigResolutionTest` resolves the configuration as the native image does
+(`application.properties` as "Runtime Values" at ordinal 0): 8443 and `qits-certificates-server`
+stay the service's, and the gate and CORS come from the library.
 
 ## Contracts
 
