@@ -62,6 +62,34 @@ public final class AnchorStore {
     return anchors;
   }
 
+  /**
+   * The names of every entry under {@code <ca-dir>/anchors} but dot entries, readable or not.
+   * Empty only on a volume that never held an anchor: the one case a first boot may make one.
+   *
+   * @throws AnchorStoreException when the directory exists but cannot be listed
+   */
+  List<String> entries() {
+    List<String> names = new ArrayList<>();
+    if (!Files.isDirectory(anchors)) {
+      if (Files.exists(anchors, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+        throw new AnchorStoreException(anchors + " exists but is not a directory");
+      }
+      return names;
+    }
+    try (DirectoryStream<Path> dirs = Files.newDirectoryStream(anchors)) {
+      for (Path entry : dirs) {
+        String name = entry.getFileName().toString();
+        if (!name.startsWith(".")) {
+          names.add(name);
+        }
+      }
+    } catch (IOException e) {
+      throw new AnchorStoreException("the anchors directory " + anchors + " cannot be listed", e);
+    }
+    java.util.Collections.sort(names);
+    return names;
+  }
+
   /** Every readable anchor, in directory-name order; an unreadable one is logged and skipped. */
   List<Anchor> load() {
     List<Anchor> loaded = new ArrayList<>();

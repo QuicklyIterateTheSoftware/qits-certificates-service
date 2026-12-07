@@ -50,7 +50,16 @@ keyCertSign + cRLSign, and a SubjectKeyIdentifier.
 `rotation/AnchorRotation` runs `control/Anchors.tick()` once at startup and then every 24 hours
 (`@Scheduled(every = "24h")`):
 
-1. **First boot** (no anchor): one ACTIVE anchor is made at once. (No ACTIVE anchor but a PENDING
+Every tick reads the volume first, under the lock, and decides on what is on disk, never on what
+is in memory (qits-3257 incident 2026-12-07: the scheduled tick fired on an executor thread before
+the startup run had read the volume, saw nothing, and made a second ACTIVE anchor). Until the
+volume has been read once, readiness says `the anchors are not loaded yet`, signers find no anchor,
+and a rotation by hand is refused. A volume with two ACTIVE anchors logs an ERROR naming both, and
+readiness stays DOWN until one is moved off it.
+
+1. **First boot** (the anchors directory holds no entry at all, asked of the volume under the
+   lock): one ACTIVE anchor is made at once. An entry that does not read (a corrupt or
+   half-written anchor) is not an empty volume: the tick fails with an ERROR and makes nothing. (No ACTIVE anchor but a PENDING
    one, which only a crash mid-activation leaves, promotes the PENDING one.)
 2. **Activation**: a PENDING anchor whose `activatesAt` has passed becomes ACTIVE; the previous
    ACTIVE one becomes RETIRING with `retiresAt = now + leaf validity + P1D`.
