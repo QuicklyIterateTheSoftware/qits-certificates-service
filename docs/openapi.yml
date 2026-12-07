@@ -110,6 +110,12 @@ components:
           type: string
         key:
           type: string
+        temporary:
+          type: boolean
+          description: "True for the temporary certificate: signed by the platform\
+            \ CA (issuer), served until a Let's Encrypt certificate exists. Only platform\
+            \ services and the qits CLI trust it; browsers and clients outside the\
+            \ platform do not."
     PublicCertificateStatusDto:
       type: object
       properties:
@@ -131,6 +137,8 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/HolderDto"
+        temporary:
+          type: boolean
     WorkloadCertificateDto:
       type: object
       properties:
@@ -301,7 +309,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorBody"
         "503":
-          description: No public certificate is held yet
+          description: "No public certificate is held and no temporary one can be\
+            \ made (no ACTIVE anchor, or no domain)"
           content:
             application/json:
               schema:

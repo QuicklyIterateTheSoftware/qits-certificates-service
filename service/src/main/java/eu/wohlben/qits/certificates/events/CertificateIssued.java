@@ -12,8 +12,14 @@ import java.util.UUID;
  *
  * <p>Payload: {@code kind} ("public"), {@code serial}, {@code previousSerial} (null for the first),
  * {@code names}, {@code addedNames} and {@code removedNames} against the previous serial, {@code
- * notBefore}, {@code notAfter}, {@code staging}, {@code source}. {@code eventId} and {@code
- * occurredAt} travel on the envelope. Never the key.
+ * notBefore}, {@code notAfter}, {@code staging}, {@code source}, {@code temporary}. {@code eventId}
+ * and {@code occurredAt} travel on the envelope. Never the key.
+ *
+ * <p>{@code temporary} (added, qits-3257 owner design 2026-12-07): true for the platform-CA
+ * certificate served until a Let's Encrypt one exists; its {@code source} is ORDERED (this service
+ * made it). {@code previousSerial}, {@code addedNames} and {@code removedNames} compare with the
+ * previous Let's Encrypt serial and skip temporary ones, so a holder of the temporary certificate
+ * compares the first Let's Encrypt one with no names and takes it.
  */
 @RegisterForReflection
 public record CertificateIssued(
@@ -28,5 +34,6 @@ public record CertificateIssued(
     Instant notAfter,
     boolean staging,
     String source,
-    Instant occurredAt)
+    Instant occurredAt,
+    boolean temporary)
     implements QitsEvent {}

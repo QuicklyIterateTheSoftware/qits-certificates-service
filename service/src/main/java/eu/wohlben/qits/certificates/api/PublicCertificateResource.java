@@ -43,6 +43,9 @@ import org.jboss.resteasy.reactive.server.ServerExceptionMapper;
  * and only to a bearer with {@code qits:system} whose principal is {@code application:<app>}: not
  * an exchanged token, a person, an agent or a project. Every answer of A1 writes one audit line
  * (never the key), and the caller is recorded as a holder of the serial it got.
+ *
+ * <p>While no Let's Encrypt certificate is held, A1 serves the TEMPORARY one (platform CA, {@code
+ * temporary: true}), made on the spot if need be. 503 remains only for when none can be made.
  */
 @Path("/public-certificate")
 public class PublicCertificateResource {
@@ -52,6 +55,8 @@ public class PublicCertificateResource {
   @Inject PublicCertificates certificates;
 
   @Inject Holders holders;
+
+  @Inject eu.wohlben.qits.certificates.publiccert.TemporaryCertificate temporary;
 
   @Inject AcmeSettings settings;
 
@@ -105,7 +110,9 @@ public class PublicCertificateResource {
               schema = @Schema(implementation = ErrorBody.class)))
   @APIResponse(
       responseCode = "503",
-      description = "No public certificate is held yet",
+      description =
+          "No public certificate is held and no temporary one can be made (no ACTIVE anchor, or no"
+              + " domain)",
       content =
           @Content(
               mediaType = MediaType.APPLICATION_JSON,
@@ -122,6 +129,10 @@ public class PublicCertificateResource {
       return error(Response.Status.FORBIDDEN, refusal);
     }
     Optional<PublicCertificate> held = certificates.current();
+    if (held.isEmpty()) {
+      // Never "none" while a temporary certificate can be made (an ACTIVE anchor and a domain).
+      held = temporary.ensureSafely();
+    }
     if (held.isEmpty()) {
       audit("REFUSED", principal, null, "no certificate yet");
       return error(Response.Status.SERVICE_UNAVAILABLE, "no certificate yet");
@@ -170,7 +181,8 @@ public class PublicCertificateResource {
         held == null ? null : held.notAfter(),
         held == null ? null : held.staging(),
         settings.writer() ? "writer" : "follower",
-        holders.all().stream().map(HolderDto::of).toList());
+        holders.all().stream().map(HolderDto::of).toList(),
+        held == null ? null : held.temporary());
   }
 
   /**

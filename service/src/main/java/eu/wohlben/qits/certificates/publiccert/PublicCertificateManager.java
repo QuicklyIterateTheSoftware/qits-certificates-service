@@ -32,6 +32,10 @@ import org.jboss.logging.Logger;
  * certificate is missing, lacks a desired name, expires within {@link AcmeSettings#renewBefore()},
  * or is a staging certificate while the mode is production. Every order holds the database lease
  * and reads the decision again under it.
+ *
+ * <p>Both modes decide on the TRUSTED certificate only ({@link PublicCertificates#trusted()}): the
+ * temporary platform-CA certificate never counts as current, so a writer orders while only that one
+ * is served.
  */
 @ApplicationScoped
 public class PublicCertificateManager {
@@ -56,6 +60,8 @@ public class PublicCertificateManager {
   @Inject AcmeLease lease;
 
   @Inject AcmeOrders orders;
+
+  @Inject TemporaryCertificate temporary;
 
   @Inject Clock clock;
 
@@ -128,6 +134,11 @@ public class PublicCertificateManager {
       return Outcome.BUSY;
     }
     try {
+      // The desired names may have grown: a temporary certificate in use follows them. The first
+      // one is made at startup, hourly or by A1 (TemporaryCertificate), not here.
+      if (certificates.trusted().isEmpty() && certificates.temporary().isPresent()) {
+        temporary.ensureSafely();
+      }
       return settings.writer() ? writer() : follower();
     } catch (Exception failure) {
       LOG.error("the public certificate reconcile failed; the served certificate stays", failure);
@@ -181,7 +192,7 @@ public class PublicCertificateManager {
   private Outcome follower() throws Exception {
     Set<String> desired = desiredNames();
     Optional<String> reason =
-        dueReason(certificates.current(), desired, AcmeSettings.Mode.PRODUCTION);
+        dueReason(certificates.trusted(), desired, AcmeSettings.Mode.PRODUCTION);
     LOG.infof(
         "follower mode: would order: %s%s",
         reason.isPresent() ? "yes" : "no",
@@ -221,11 +232,11 @@ public class PublicCertificateManager {
       return Outcome.OFF;
     }
     Set<String> desired = desiredNames();
-    Optional<String> reason = dueReason(certificates.current(), desired, mode);
+    Optional<String> reason = dueReason(certificates.trusted(), desired, mode);
     if (reason.isEmpty()) {
       LOG.infof(
           "the public certificate is current: %s, %d names, expires %s",
-          mode, desired.size(), certificates.current().orElseThrow().notAfter());
+          mode, desired.size(), certificates.trusted().orElseThrow().notAfter());
       return Outcome.CURRENT;
     }
     boolean ordered =

@@ -208,10 +208,77 @@ order is the **staging proof**: when `public/staging` does not carry the desired
 from the Let's Encrypt staging directory, with its own staging account. That certificate is never
 served.
 
-**Writer mode** (cutover C2: `writer=true` and `mode=production`). Orders from `mode`'s directory
-when the served certificate is missing, lacks a name, expires within 30 days, or is a staging
-certificate in production mode. `writer=true` alone stays on staging. A production order without
-`writer=true` is refused in code (`LetsEncryptOrders`).
+An import is compared with the Let's Encrypt certificate held, never with the temporary one, so it
+always replaces the temporary one. Two kinds of file on the volume are never imported: a
+self-signed placeholder (the bootstrap writes one so an edge can start) and a platform-CA
+certificate.
+
+**Writer mode** (cutover C2: `writer=true` and `mode=production`, set together as the settings
+`QITS_CERTIFICATES_ACME_WRITER=true` and `QITS_CERTIFICATES_ACME_MODE=production`). Orders from
+`mode`'s directory when the Let's Encrypt certificate is missing, lacks a name, expires within 30
+days, or is a staging certificate in production mode. The temporary certificate never counts: a
+writer that holds only that one orders. `writer=true` alone orders from staging and SERVES the
+staging certificate, which nothing trusts, so never set it alone on the live platform. A production
+order without `writer=true` is refused in code (`LetsEncryptOrders`).
+
+A writer imports nothing, but it keeps reading the edges' volume once a minute. When the serial
+there changes after it started, an edge still orders, and two writers order the same names (Let's
+Encrypt allows 5 duplicates a week): each change logs an ERROR, `writer mode: the edges' volume
+changed to ...`. This is the check the refinement asks for in the release after C2; F4.2 removes the
+mount and the check.
+
+### The temporary certificate (owner direction 2026-12-07)
+
+Until a Let's Encrypt certificate is held, the service serves a **temporary certificate** for the
+same desired names, signed by the platform CA it runs (`publiccert/TemporaryCertificate`). A1 then
+never answers "none": a deployer can always hand a certificate to a service with `tls: wildcard`,
+and a cold boot needs no edge to order first.
+
+- **Marked.** A1, A2 and E1 carry `temporary: true`; A1's `issuer` is the anchor's subject,
+  `CN=qits platform CA <env> <yyyy-MM>,O=qits`. The service tells it apart by that issuer, so the
+  database needs no new column and an older image still reads every row.
+- **Stored apart.** `<public-dir>/temporary/{versions/<gen>,current}`, never the store of the Let's
+  Encrypt certificate. The renewal decision reads only the Let's Encrypt one.
+- **Made** when none is held, a desired name is missing, or it is past two thirds of its life
+  (`qits.certificates.temporary.validity`, 14 days, so a new one every 9 to 10 days). Asked at
+  startup (after the first anchor, and in follower mode after one import, so a service that can
+  take the edges' certificate never serves a temporary one), every hour, on each reconcile while one
+  is in use, and by A1 when nothing is held. A1 answers 503 only when none can be made: no ACTIVE
+  anchor, or no domain.
+- **The swap.** When a Let's Encrypt certificate arrives (an import or an order), it is served at
+  once and the temporary one never again. The log says `the temporary certificate <s> (platform CA)
+  is replaced by the Let's Encrypt certificate <t>`. E1 is published as for any new serial, and its
+  `previousSerial`, `addedNames` and `removedNames` compare with the previous **Let's Encrypt**
+  serial, skipping temporary ones. So the first Let's Encrypt certificate has `previousSerial`
+  null and every name as added, and a holder of the temporary one compares it with no names and
+  takes it. At the swap, E2 is also published at once for every holder of a temporary serial.
+
+**What holders do at the swap**, as their code is today:
+
+- `certificate_reload: restart` (the deployer's `CertificateRollout`): E1 redeploys every such
+  service whose served name the new certificate covers, because its held names count as none
+  (`previousSerial` is not its serial). E2 for the temporary serial redeploys them again, deduped
+  per service and serial.
+- `certificate_reload: memory` with the Go `tlscert` library: its E1 rule compares with the names
+  it holds, which the temporary certificate already covers, so E1 alone does not move it. E2 does:
+  it refreshes when `serial` is its own and `currentSerial` differs. The Java client (qits-3258
+  G1.1) must follow the same E2 rule. A follow-up makes both take any E1 while they hold a
+  temporary certificate.
+
+**Who does NOT accept the temporary certificate.** Every platform service and the qits CLI trust
+the platform anchors (qits-trust-core, the Go `trust` package), so they accept it. These do not:
+
+- browsers and phones;
+- git and docker clients outside the platform;
+- the node's own dockerd, when it pulls from `registry.qits.<domain>`. A cold boot must therefore
+  not pull an image by that name before the Let's Encrypt certificate is there, or the bootstrap
+  must give dockerd the platform CA anchor for that host (`/etc/docker/certs.d/<host>/ca.crt`).
+
+| Key | Default | |
+|---|---|---|
+| `qits.certificates.temporary.enabled` | `true` | false: A1 answers 503 while no Let's Encrypt certificate is held, as before |
+| `qits.certificates.temporary.validity` | `P14D` | never past the ACTIVE anchor |
+| `qits.certificates.temporary.at-start` | `true` | off in the suite |
 
 **One order at a time.** The row `certificate` in `certificates_acme_lease`, held for 30 minutes,
 with the decision read again under it.
@@ -263,8 +330,10 @@ is held, and after two thirds of its life, without a restart.
 | A2 | `GET /certificates/api/public-certificate/status` | 8080 and 8443 | any authenticated caller |
 
 **A1** answers the certificate with its key: `{kind, serial, names, notBefore, notAfter, issuer,
-staging, certificate, chain, key}` (key PKCS#8 PEM), `ETag: "<serial>"`, `Cache-Control: no-store`.
-`If-None-Match: "<serial>"` gets 304. 503 `{"error":"no certificate yet"}` while none is held. An
+staging, certificate, chain, key, temporary}` (key PKCS#8 PEM), `ETag: "<serial>"`, `Cache-Control:
+no-store`. `If-None-Match: "<serial>"` gets 304. While no Let's Encrypt certificate is held it
+answers the temporary one (`temporary: true`). 503 `{"error":"no certificate yet"}` only when none
+is held and no temporary one can be made. An
 exchanged token, a person, an agent or a project gets 403. Every answer writes one audit line,
 `certificates decision=SERVED|NOT_MODIFIED|REFUSED kind=public principal=<p> serial=<s>`, never the
 key. A 200 or 304 records the caller as a **holder** of that serial (`certificates_holder`).
@@ -278,20 +347,24 @@ DER bytes, so `623f14e6…` shows as `0623F14E…`. `If-None-Match` is the one i
 spellings: case, leading zeros, `W/` and a list of tags do not matter.
 
 **A2** answers `{serial, names, notBefore, notAfter, staging, mode, holders[{holder, serial,
-seenAt}]}`, never the key.
+seenAt}], temporary}`, never the key.
 
 **E1 `CertificateIssued`** is published once per new serial, in both modes: `{kind, serial,
-previousSerial, names, addedNames, removedNames, notBefore, notAfter, staging, source}` with source
-`IMPORTED` or `ORDERED`. It goes through the bus (inline, else the outbox). A serial recorded but not
+previousSerial, names, addedNames, removedNames, notBefore, notAfter, staging, source, temporary}`
+with source `IMPORTED` or `ORDERED` (ORDERED also for the temporary certificate, which this
+service makes). `previousSerial` and the name lists compare with the previous Let's Encrypt serial. It goes through the bus (inline, else the outbox). A serial recorded but not
 announced, after a crash, is announced at the next start.
 
 **E2 `CertificateExpiring`** (qits-3258): a daily pass at 06:00 (`publiccert/ExpiringHolders`)
 publishes `{kind, holder, serial, notAfter, currentSerial}` for each holder whose serial is not the
 current one, from seven days before that serial's `notAfter` until the holder fetches a newer
-serial or the serial expires. The daily repeat covers a lost event. When the current certificate
-itself expires within seven days, the pass logs an ERROR: no newer serial exists.
+serial or the serial expires. The daily repeat covers a lost event. A temporary serial is warned at
+once, not from seven days before its `notAfter`. When the current certificate itself expires within
+seven days, the pass logs an ERROR: no newer serial exists. While the temporary one is current it
+logs a WARN instead.
 
-`NoPrivateKeyTest` has one narrow exemption: the body of A1's 200 on 8443 to an application. Its
+`NoPrivateKeyTest` has one narrow exemption: the body of A1's 200 on 8443 to an application, the
+temporary certificate's included. Its
 headers, every log line, and A1 on 8080 or for any other caller are still scanned.
 
 ### Direct ingress (qits-3260)
@@ -352,8 +425,9 @@ first).
 
 The public certificate's states (qits-3257) are the Go `tlscert` consumer's names: `a public
 certificate is held` (200, and A2), `a holder of the current public certificate` (304 with
-`If-None-Match: "{serial}"`), `no public certificate yet` (503, and A2) and `an agent asks for the
-public certificate` (403). Each hands back the params `authorization` (the whole header value to
+`If-None-Match: "{serial}"`), `no public certificate yet` (503, and A2: nothing held and no ACTIVE
+anchor, so no temporary one either), `a temporary public certificate is held` (200 with `temporary:
+true`, qits-3257) and `an agent asks for the public certificate` (403). Each hands back the params `authorization` (the whole header value to
 send) and `serial`. They serve the committed fixture certificate (`fixtures/public-certificate/`),
 and A1 is recorded on the 8443 listener. Its `certificate`, `chain`, `key` and `issuer` are frozen to
 tokens, so no key is published. A pact interaction for A1 is verified against 8443 too.

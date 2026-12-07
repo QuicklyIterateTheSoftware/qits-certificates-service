@@ -19,9 +19,13 @@ import java.util.Optional;
 @ApplicationScoped
 public class PublicSerials {
 
-  /** How a serial reached this service. */
+  /**
+   * How a serial reached this service. No new value is added for the temporary certificate: an
+   * older image reads this column with {@code valueOf}, and a rollback must not fail on it. The
+   * temporary one is told apart by its issuer ({@link Recorded#temporary()}).
+   */
   public enum Source {
-    /** Ordered by this service. */
+    /** Made by this service: an ACME order, or the temporary certificate it signs itself. */
     ORDERED,
     /** Imported from the edges' volume in follower mode. */
     IMPORTED
@@ -36,7 +40,14 @@ public class PublicSerials {
       boolean staging,
       Source source,
       Instant recordedAt,
-      boolean announced) {}
+      boolean announced,
+      String issuer) {
+
+    /** Whether the platform CA signed it: the temporary certificate. */
+    public boolean temporary() {
+      return PublicCertificate.isTemporary(issuer);
+    }
+  }
 
   @Inject
   @DataSource("certificates")
@@ -73,13 +84,19 @@ public class PublicSerials {
     }
   }
 
-  /** The serial recorded last before {@code serial}, if any. */
+  /**
+   * The Let's Encrypt serial recorded last before {@code serial}, if any. Temporary serials are
+   * skipped: CertificateIssued names the previous TRUSTED serial, so a holder of the temporary one
+   * compares the new certificate with no names and takes it (qits-3257).
+   */
   public Optional<Recorded> previous(String serial) {
     return one(
         """
-        select serial, names, not_before, not_after, staging, source, recorded_at, announced
+        select serial, names, not_before, not_after, staging, source, recorded_at, announced, issuer
           from certificates_public_serial
          where serial <> ?
+           and issuer not like 'CN=qits platform CA %'
+           and issuer not like '%,CN=qits platform CA %'
            and recorded_at <= (select recorded_at from certificates_public_serial where serial = ?)
          order by recorded_at desc, serial desc
          limit 1
@@ -92,7 +109,7 @@ public class PublicSerials {
   public Optional<Recorded> find(String serial) {
     return one(
         """
-        select serial, names, not_before, not_after, staging, source, recorded_at, announced
+        select serial, names, not_before, not_after, staging, source, recorded_at, announced, issuer
           from certificates_public_serial where serial = ?
         """,
         serial);
@@ -117,7 +134,7 @@ public class PublicSerials {
         PreparedStatement query =
             connection.prepareStatement(
                 """
-                select serial, names, not_before, not_after, staging, source, recorded_at, announced
+                select serial, names, not_before, not_after, staging, source, recorded_at, announced, issuer
                   from certificates_public_serial where not announced order by recorded_at, serial
                 """);
         ResultSet result = query.executeQuery()) {
@@ -166,6 +183,7 @@ public class PublicSerials {
         result.getBoolean(5),
         Source.valueOf(result.getString(6)),
         result.getTimestamp(7).toInstant(),
-        result.getBoolean(8));
+        result.getBoolean(8),
+        result.getString(9));
   }
 }

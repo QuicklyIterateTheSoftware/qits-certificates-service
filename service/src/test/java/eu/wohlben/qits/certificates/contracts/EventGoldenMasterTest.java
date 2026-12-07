@@ -40,7 +40,8 @@ class EventGoldenMasterTest {
             AT.plusSeconds(90L * 86400),
             false,
             "IMPORTED",
-            AT));
+            AT,
+            false));
   }
 
   @Test

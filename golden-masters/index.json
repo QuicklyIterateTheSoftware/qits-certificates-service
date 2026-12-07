@@ -92,6 +92,44 @@
       ]
     },
     {
+      "name": "a temporary public certificate is held",
+      "slug": "a-temporary-public-certificate-is-held",
+      "params": {
+        "authorization": "Bearer contract-system-token",
+        "serial": "9511d4330c2fd906e10752af9919d45e"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getPublicCertificate",
+          "method": "GET",
+          "path": "/certificates/api/public-certificate",
+          "headers": {
+            "Authorization": "{authorization}"
+          },
+          "status": 200,
+          "responseHeaders": {
+            "Cache-Control": "no-store",
+            "ETag": "\"9511d4330c2fd906e10752af9919d45e\""
+          },
+          "file": "a-temporary-public-certificate-is-held/getPublicCertificate.json",
+          "frozen": {
+            "ids": [],
+            "instants": [
+              "$.notBefore",
+              "$.notAfter"
+            ],
+            "strings": [
+              "$.certificate",
+              "$.chain",
+              "$.key"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
       "name": "an agent asks for the public certificate",
       "slug": "an-agent-asks-for-the-public-certificate",
       "params": {

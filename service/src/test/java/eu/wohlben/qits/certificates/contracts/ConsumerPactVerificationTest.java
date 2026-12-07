@@ -184,4 +184,9 @@ class ConsumerPactVerificationTest {
   Map<String, String> noPublicCertificate() {
     return states.params(ProviderStates.NO_PUBLIC_CERTIFICATE);
   }
+
+  @State(ProviderStates.TEMPORARY_PUBLIC_CERTIFICATE)
+  Map<String, String> temporaryPublicCertificate() {
+    return states.params(ProviderStates.TEMPORARY_PUBLIC_CERTIFICATE);
+  }
 }

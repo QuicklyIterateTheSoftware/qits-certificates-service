@@ -37,6 +37,8 @@ import org.bouncycastle.openssl.jcajce.JcaPKCS8Generator;
  * @param certificatePem the leaf, one PEM block
  * @param chainPem the leaf and its intermediates
  * @param keyPem the private key as PKCS#8 PEM
+ * @param temporary whether the platform CA signed it: the temporary certificate this service
+ *     serves until a Let's Encrypt one exists ({@link #isTemporary(String)})
  */
 public record PublicCertificate(
     String serial,
@@ -49,7 +51,8 @@ public record PublicCertificate(
     String chainPem,
     String keyPem,
     PrivateKey key,
-    X509Certificate[] chain) {
+    X509Certificate[] chain,
+    boolean temporary) {
 
   static final String CERTIFICATE_FILE = "lets-encrypt.crt";
   static final String KEY_FILE = "lets-encrypt.key";
@@ -99,7 +102,27 @@ public record PublicCertificate(
         chainText.toString(),
         pkcs8(pair.getPrivate()),
         pair.getPrivate(),
-        chain);
+        chain,
+        isTemporary(issuer));
+  }
+
+  /** The common name every platform CA anchor carries: {@code CN=qits platform CA <env> <yyyy-MM>}. */
+  static final String PLATFORM_CA_CN = "CN=qits platform CA ";
+
+  /**
+   * Whether {@code issuer} is a platform CA anchor, so the certificate is the temporary one
+   * (qits-3257, owner design 2026-12-07). Let's Encrypt never issues under that name.
+   */
+  public static boolean isTemporary(String issuer) {
+    if (issuer == null) {
+      return false;
+    }
+    for (String rdn : issuer.split(",")) {
+      if (rdn.strip().startsWith(PLATFORM_CA_CN)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** Let's Encrypt's staging issuers carry "(STAGING)" in their names. */
@@ -169,6 +192,8 @@ public record PublicCertificate(
         + notAfter
         + ", staging="
         + staging
+        + ", temporary="
+        + temporary
         + "]";
   }
 }

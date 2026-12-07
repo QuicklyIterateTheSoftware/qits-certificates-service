@@ -27,7 +27,11 @@ import org.jboss.logging.Logger;
  * production account key {@code <import-dir>/acme/production/account.key} is copied beside it, so
  * the writer later logs in to the same account.
  *
- * <p>Off in writer mode, and when no import directory is set.
+ * <p>A self-signed placeholder and a platform-CA certificate are never imported. An import is
+ * compared with the trusted certificate only, so it always replaces the temporary one.
+ *
+ * <p>Off when no import directory is set. In writer mode nothing is imported; the volume is only
+ * watched for changes ({@link #watchOnce()}).
  */
 @ApplicationScoped
 public class EdgeImport {
@@ -44,6 +48,10 @@ public class EdgeImport {
       identity = "public-certificate-import")
   void scheduled() {
     try {
+      if (settings.writer()) {
+        watchOnce();
+        return;
+      }
       importOnce();
     } catch (Exception failure) {
       LOG.warnf(
@@ -72,7 +80,16 @@ public class EdgeImport {
     String chain = Files.readString(chainFile, StandardCharsets.US_ASCII);
     String key = Files.readString(keyFile, StandardCharsets.US_ASCII);
     PublicCertificate imported = PublicCertificate.of(chain, key);
-    Optional<PublicCertificate> served = certificates.current();
+    String refusal = notImportable(imported);
+    if (refusal != null) {
+      if (!imported.serial().equals(refused)) {
+        refused = imported.serial();
+        LOG.warnf("the edges' certificate %s is not imported: %s", imported.serial(), refusal);
+      }
+      return false;
+    }
+    // Against the TRUSTED certificate: an import always replaces the temporary one.
+    Optional<PublicCertificate> served = certificates.trusted();
     if (served.isPresent() && served.get().serial().equals(imported.serial())) {
       return false;
     }
@@ -89,6 +106,72 @@ public class EdgeImport {
         imported.serial(), imported.names().size(), imported.notAfter());
     certificates.reload(PublicSerials.Source.IMPORTED);
     return true;
+  }
+
+  /** The serial last refused, so the WARN is written once per serial. */
+  private volatile String refused;
+
+  /** The edges' serial a writer first saw, and the one it saw last ({@link #watchOnce()}). */
+  private volatile String watchedFirst;
+
+  private volatile String watchedLast;
+
+  /**
+   * Why {@code imported} is not a Let's Encrypt certificate, or null: a self-signed placeholder
+   * (the bootstrap writes one so an edge can start) or a platform-CA certificate.
+   */
+  static String notImportable(PublicCertificate imported) {
+    if (imported.temporary()) {
+      return "it is signed by the platform CA, not by Let's Encrypt";
+    }
+    java.security.cert.X509Certificate leaf = imported.chain()[0];
+    if (leaf.getSubjectX500Principal().equals(leaf.getIssuerX500Principal())) {
+      return "it is self-signed (a placeholder)";
+    }
+    return null;
+  }
+
+  /**
+   * Writer mode (cutover C2): nothing is imported, but the read-only mount stays one release as a
+   * check that the edges' volume does not change. A change means an edge still orders, and two
+   * writers order the same names twice (Let's Encrypt allows 5 duplicates a week): an ERROR on each
+   * change. Release C1 (the edges stop ordering) before C2.
+   *
+   * @return whether the edges' certificate changed since this writer first saw it
+   */
+  public synchronized boolean watchOnce() throws Exception {
+    if (!settings.writer() || settings.importDir().isEmpty()) {
+      return false;
+    }
+    Path current = settings.importDir().get().resolve("current");
+    Path chainFile = current.resolve(PublicCertificate.CERTIFICATE_FILE);
+    Path keyFile = current.resolve(PublicCertificate.KEY_FILE);
+    if (!Files.isRegularFile(chainFile) || !Files.isRegularFile(keyFile)) {
+      return false;
+    }
+    String serial =
+        PublicCertificate.of(
+                Files.readString(chainFile, StandardCharsets.US_ASCII),
+                Files.readString(keyFile, StandardCharsets.US_ASCII))
+            .serial();
+    if (watchedFirst == null) {
+      watchedFirst = serial;
+      watchedLast = serial;
+      LOG.infof(
+          "writer mode: the edges' volume holds %s; it must not change now that this service orders",
+          serial);
+      return false;
+    }
+    if (!serial.equals(watchedLast)) {
+      watchedLast = serial;
+      LOG.errorf(
+          "writer mode: the edges' volume changed to %s (it held %s when this writer started). An"
+              + " edge still orders the public certificate, so two writers order the same names."
+              + " Turn this service back to follower mode (QITS_CERTIFICATES_ACME_WRITER=false) or"
+              + " stop the edge's ACME.",
+          serial, watchedFirst);
+    }
+    return !serial.equals(watchedFirst);
   }
 
   /** Copies the production account key when it is new or changed; written as 0600. */

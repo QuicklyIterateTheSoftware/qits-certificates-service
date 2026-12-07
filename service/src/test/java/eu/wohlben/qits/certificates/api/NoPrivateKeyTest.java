@@ -213,7 +213,9 @@ class NoPrivateKeyTest {
     String a1 = PublicCertificateResourceTest.A1;
     String a2 = PublicCertificateResourceTest.A2;
     String application = PublicCertificateResourceTest.service("qits-edge");
-    scan("GET public certificate with none", () -> eu.wohlben.qits.certificates.support.KeyListener.https().header("Authorization", application).get(a1), 503);
+    // None held: the temporary certificate (platform CA), with its key, on 8443 only.
+    scanPublicCertificateWithItsKey("GET public certificate with none (the temporary one)", () -> eu.wohlben.qits.certificates.support.KeyListener.https().header("Authorization", application).get(a1));
+    publicStage.empty();
     publicStage.serve(PublicCertificateResourceTest.pair());
     scan("GET public certificate on 8080", () -> given().header("Authorization", application).get(a1), 404);
     scan("GET public certificate anonymous", () -> eu.wohlben.qits.certificates.support.KeyListener.https().get(a1), 401);
@@ -250,6 +252,9 @@ class NoPrivateKeyTest {
     scan("GET anchors with none", () -> given().get(ANCHORS), 503);
     scan("GET anchors JSON with none", () -> given().header("Accept", "application/json").get(ANCHORS), 503);
     scan("GET ready with none", () -> given().get("/certificates/q/health/ready"), 503);
+    // No anchor and no public certificate: no temporary one can be made either.
+    publicStage.empty();
+    scan("GET public certificate with none and no anchor", () -> eu.wohlben.qits.certificates.support.KeyListener.https().header("Authorization", application).get(a1), 503);
 
     List<String> lines = List.copyOf(logged);
     assertTrue(
@@ -264,7 +269,7 @@ class NoPrivateKeyTest {
     assertTrue(
         lines.stream().anyMatch(l -> l.contains("certificates decision=ISSUED")),
         "the issuance was audited: " + lines);
-    assertEquals(47, calls.size(), "every door and every path: " + calls);
+    assertEquals(48, calls.size(), "every door and every path: " + calls);
   }
 
   private static Response leaf(String authorization, String body) {

@@ -21,6 +21,8 @@ public final class PublicCertificateWire {
    * @param certificate the leaf, one PEM block
    * @param chain the leaf and its intermediates
    * @param key the private key, PKCS#8 PEM
+   * @param temporary true for the temporary certificate the platform CA signed, served until a
+   *     Let's Encrypt one exists (qits-3257, added): only platform services and the CLI trust it
    */
   public record PublicCertificateDto(
       String kind,
@@ -39,7 +41,13 @@ public final class PublicCertificateWire {
       boolean staging,
       String certificate,
       String chain,
-      String key) {
+      String key,
+      @Schema(
+              description =
+                  "True for the temporary certificate: signed by the platform CA (issuer), served"
+                      + " until a Let's Encrypt certificate exists. Only platform services and the"
+                      + " qits CLI trust it; browsers and clients outside the platform do not.")
+          boolean temporary) {
 
     static PublicCertificateDto of(PublicCertificate held) {
       return new PublicCertificateDto(
@@ -52,7 +60,8 @@ public final class PublicCertificateWire {
           held.staging(),
           held.certificatePem(),
           held.chainPem(),
-          held.keyPem());
+          held.keyPem(),
+          held.temporary());
     }
 
     @Override
@@ -74,6 +83,7 @@ public final class PublicCertificateWire {
    * holders} is null while no certificate is held.
    *
    * @param mode {@code follower} or {@code writer}
+   * @param temporary whether the certificate served is the temporary platform-CA one (added)
    */
   public record PublicCertificateStatusDto(
       String serial,
@@ -82,5 +92,6 @@ public final class PublicCertificateWire {
       Instant notAfter,
       Boolean staging,
       String mode,
-      List<HolderDto> holders) {}
+      List<HolderDto> holders,
+      Boolean temporary) {}
 }

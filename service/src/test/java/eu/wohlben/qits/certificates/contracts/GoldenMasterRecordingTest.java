@@ -219,6 +219,18 @@ class GoldenMasterRecordingTest {
               true,
               List.of(),
               List.of()),
+          // The temporary certificate (owner design 2026-12-07): the same shape, temporary true and
+          // the platform CA as issuer. Its PEMs are frozen like the fixture's.
+          new Interaction(
+              ProviderStates.TEMPORARY_PUBLIC_CERTIFICATE,
+              "getPublicCertificate",
+              "GET",
+              API + "/public-certificate",
+              null,
+              200,
+              true,
+              List.of("ETag", "Cache-Control"),
+              List.of("chain", "certificate", "key")),
           new Interaction(
               ProviderStates.NO_PUBLIC_CERTIFICATE,
               "getPublicCertificate",

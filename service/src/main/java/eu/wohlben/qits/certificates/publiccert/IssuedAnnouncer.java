@@ -46,10 +46,11 @@ public class IssuedAnnouncer {
     bus.publish(event);
     serials.announced(serial);
     LOG.infof(
-        "announced CertificateIssued %s for serial %s (%s, +%d -%d names)",
+        "announced CertificateIssued %s for serial %s (%s%s, +%d -%d names)",
         event.eventId(),
         serial,
         recorded.source(),
+        recorded.temporary() ? ", TEMPORARY" : "",
         event.addedNames().size(),
         event.removedNames().size());
   }
@@ -69,6 +70,7 @@ public class IssuedAnnouncer {
         recorded.notAfter(),
         recorded.staging(),
         recorded.source().name(),
-        clock.instant());
+        clock.instant(),
+        recorded.temporary());
   }
 }

@@ -85,6 +85,38 @@ public final class PublicPems {
   }
 
   /** Writes {@code pair} as {@code <dir>/current/lets-encrypt.{crt,key}}, replacing what is there. */
+  /**
+   * A self-signed leaf for {@code names}, as the bootstrap's placeholder on the edges' volume: its
+   * issuer is its own subject, and the chain is the leaf alone.
+   */
+  public static Pair selfSigned(List<String> names) {
+    try {
+      KeyPair leafKey = KeyPairUtils.createECKeyPair("secp256r1");
+      X500Name subject = new X500Name("CN=" + names.get(0));
+      GeneralName[] sans =
+          names.stream().map(n -> new GeneralName(GeneralName.dNSName, n)).toArray(GeneralName[]::new);
+      BigInteger serial = new BigInteger(120, new SecureRandom()).setBit(119);
+      Instant now = Instant.now();
+      X509Certificate leaf =
+          new JcaX509CertificateConverter()
+              .getCertificate(
+                  new JcaX509v3CertificateBuilder(
+                          subject,
+                          serial,
+                          Date.from(now.minusSeconds(60)),
+                          Date.from(now.plusSeconds(86400)),
+                          subject,
+                          leafKey.getPublic())
+                      .addExtension(Extension.subjectAlternativeName, false, new GeneralNames(sans))
+                      .build(new JcaContentSignerBuilder("SHA256withECDSA").build(leafKey.getPrivate())));
+      StringWriter key = new StringWriter();
+      KeyPairUtils.writeKeyPair(leafKey, key);
+      return new Pair(pem(leaf), key.toString(), serial.toString(16), leaf);
+    } catch (Exception e) {
+      throw new IllegalStateException("could not make a placeholder certificate", e);
+    }
+  }
+
   public static void writeCurrent(Path dir, Pair pair) {
     try {
       Path current = dir.resolve("current");

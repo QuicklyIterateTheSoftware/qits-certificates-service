@@ -27,7 +27,9 @@ them; never move them by hand.
 - `acme/`: the public certificate's ACME order, `CertificateNames` and `PemCertificateStore`,
   moved from qits-edge (qits-3257). Plain JUnit, no Quarkus.
 - `service/publiccert`: the public certificate (follower import, staging proof, writer, project
-  projection, lease, serials). `AcmeOrders` is the seam to Let's Encrypt; the suite replaces it
+  projection, lease, serials, and the temporary platform-CA certificate served until a Let's
+  Encrypt one is held). The renewal decision reads `PublicCertificates.trusted()`, never
+  `current()`, which can be the temporary one. `AcmeOrders` is the seam to Let's Encrypt; the suite replaces it
   with `support/StubAcmeOrders`, so **no test ever calls an ACME directory or Hetzner**.
 - `service/`: the deployable. `api` (the doors, `Roles`, `AnchorsWire`, `LeavesWire`,
   `ApiWireReflection`), `health/AnchorsReadiness`, and `rotation` (the startup run and the daily

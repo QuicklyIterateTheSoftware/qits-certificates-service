@@ -69,8 +69,14 @@ public class ProviderStates {
   /** The public certificate is held, and an agent asks for its key. */
   public static final String PUBLIC_CERTIFICATE_REFUSED = "an agent asks for the public certificate";
 
-  /** No public certificate is held yet. */
+  /** No public certificate is held yet, and no temporary one can be made (no ACTIVE anchor). */
   public static final String NO_PUBLIC_CERTIFICATE = "no public certificate yet";
+
+  /**
+   * No Let's Encrypt certificate is held, so the temporary one (platform CA, {@code temporary:
+   * true}) is served (qits-3257, owner design 2026-12-07). Params as the other public states.
+   */
+  public static final String TEMPORARY_PUBLIC_CERTIFICATE = "a temporary public certificate is held";
 
   /** The bearer the public-certificate states hand out: qits-edge's service client. */
   public static final String SYSTEM_TOKEN = "Bearer contract-system-token";
@@ -183,6 +189,7 @@ public class ProviderStates {
     states.put(PUBLIC_CERTIFICATE_UNCHANGED, () -> publicCertificate(true, WORKLOAD_SERVICE, SYSTEM_TOKEN));
     states.put(PUBLIC_CERTIFICATE_REFUSED, () -> publicCertificate(true, AGENT, AGENT_TOKEN));
     states.put(NO_PUBLIC_CERTIFICATE, () -> publicCertificate(false, WORKLOAD_SERVICE, SYSTEM_TOKEN));
+    states.put(TEMPORARY_PUBLIC_CERTIFICATE, this::temporaryPublicCertificate);
   }
 
   /** The caller of the state set up last. */
@@ -259,7 +266,13 @@ public class ProviderStates {
    * (the fixture's, also when nothing is held).
    */
   private Setup publicCertificate(boolean served, Caller caller, String authorization) {
-    ca.stage(Ca.ACTIVE);
+    // Nothing held and no ACTIVE anchor: the one case in which no temporary certificate can be made
+    // either, so A1 answers 503 (qits-3257). The 8443 listener keeps the leaf it holds in memory.
+    if (served) {
+      ca.stage(Ca.ACTIVE);
+    } else {
+      ca.stage();
+    }
     entropy.reset();
     publicStage.empty();
     String[] roles = caller.roles().toArray(String[]::new);
@@ -270,4 +283,25 @@ public class ProviderStates {
     Caller fixed = new Caller(caller.subject(), caller.roles(), caller.claims(), authorization);
     return new Setup(Collections.unmodifiableMap(params), fixed);
   }
+
+  /** The fixture anchor ACTIVE, nothing imported, the temporary certificate made with the leaf
+   * randomness and the clock pinned, so its serial is the same every run. */
+  private Setup temporaryPublicCertificate() {
+    ca.stage(Ca.ACTIVE);
+    entropy.pin();
+    publicStage.empty();
+    String[] roles = WORKLOAD_SERVICE.roles().toArray(String[]::new);
+    ContractCallers.named(SYSTEM_TOKEN, WORKLOAD_SERVICE.claims(), roles);
+    eu.wohlben.qits.certificates.publiccert.PublicCertificate made =
+        temporary.ensureSafely().orElseThrow();
+    entropy.reset();
+    Map<String, String> params = new TreeMap<>();
+    params.put("authorization", SYSTEM_TOKEN);
+    params.put("serial", made.serial());
+    Caller fixed =
+        new Caller(WORKLOAD_SERVICE.subject(), WORKLOAD_SERVICE.roles(), WORKLOAD_SERVICE.claims(), SYSTEM_TOKEN);
+    return new Setup(Collections.unmodifiableMap(params), fixed);
+  }
+
+  @Inject eu.wohlben.qits.certificates.publiccert.TemporaryCertificate temporary;
 }

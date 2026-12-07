@@ -162,7 +162,31 @@ public class Leaves {
    * @throws AnchorStoreException the ACTIVE anchor's key cannot be read, or signing failed
    */
   public Leaf issueOwn(String name, java.security.PublicKey key) {
-    List<String> names = List.of(name);
+    return signForSelf(List.of(name), key, null);
+  }
+
+  /**
+   * Signs the TEMPORARY public certificate (qits-3257, owner design 2026-12-07): a server leaf for
+   * the public certificate's own names, wildcards included, for this service's own key. It is
+   * served until a Let's Encrypt certificate exists. Only platform services and the CLI trust it,
+   * because they trust these anchors. No CSR and no requester list: the service asks itself.
+   * Audited as requester {@value #SELF}.
+   *
+   * @param validity how long it is valid; never past the ACTIVE anchor's {@code notAfter}
+   * @throws NoActiveAnchor no anchor is ACTIVE, or the ACTIVE one has expired
+   * @throws AnchorStoreException the ACTIVE anchor's key cannot be read, or signing failed
+   */
+  public Leaf issueTemporaryPublic(
+      List<String> names, java.security.PublicKey key, java.time.Duration validity) {
+    if (names.isEmpty()) {
+      throw new IllegalArgumentException("a temporary public certificate needs at least one name");
+    }
+    return signForSelf(List.copyOf(names), key, validity);
+  }
+
+  /** Signs a leaf for {@code names} with this service as requester; {@code validity} null: policy. */
+  private Leaf signForSelf(
+      List<String> names, java.security.PublicKey key, java.time.Duration validity) {
     Anchors.Signer signer = anchors.signer().orElse(null);
     Instant now = clock.instant();
     if (signer == null) {
@@ -179,6 +203,10 @@ public class Leaves {
             org.bouncycastle.asn1.x509.SubjectPublicKeyInfo.getInstance(key.getEncoded()),
             "RSA".equals(key.getAlgorithm()),
             names);
+    Instant notAfter =
+        validity == null
+            ? policy.notAfter(now, anchor.notAfter())
+            : earliest(now.plus(validity), anchor.notAfter());
     X509Certificate leaf;
     String pem;
     try {
@@ -188,7 +216,7 @@ public class Leaves {
               signer.key(),
               request,
               now.minus(BACKDATE),
-              policy.notAfter(now, anchor.notAfter()),
+              notAfter,
               entropy.secureRandom());
       pem = AnchorCrypto.certificatePem(leaf);
     } catch (GeneralSecurityException | IOException e) {
@@ -200,9 +228,14 @@ public class Leaves {
               + e.getClass().getSimpleName());
     }
     String serial = Serials.canonical(leaf.getSerialNumber());
-    Instant notAfter = leaf.getNotAfter().toInstant();
-    audit("ISSUED", SELF, names, serial, anchor.id(), notAfter, null);
-    return new Leaf(pem, pem + anchor.certificatePem(), serial, notAfter, anchor.id(), names, leaf);
+    Instant issuedNotAfter = leaf.getNotAfter().toInstant();
+    audit("ISSUED", SELF, names, serial, anchor.id(), issuedNotAfter, null);
+    return new Leaf(
+        pem, pem + anchor.certificatePem(), serial, issuedNotAfter, anchor.id(), names, leaf);
+  }
+
+  private static Instant earliest(Instant a, Instant b) {
+    return a.isBefore(b) ? a : b;
   }
 
   /** The audit line of a caller the door refused before asking here (it lacks {@code qits:system}). */

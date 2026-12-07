@@ -1,5 +1,8 @@
 package eu.wohlben.qits.certificates.ingress;
 
+import eu.wohlben.qits.certificates.publiccert.AcmeSettings;
+import eu.wohlben.qits.certificates.publiccert.TemporarySettings;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -111,8 +114,56 @@ class NativeConfigResolutionTest {
     }
   }
 
+  /**
+   * qits-3257: follower mode and the temporary certificate are the defaults in the binary too. No
+   * line in application.properties sets either, so the mappings' defaults apply.
+   */
+  @Test
+  void followerModeAndTheTemporaryCertificateAreTheDefaultsInTheNativeImage() throws Exception {
+    Map<String, String> values = runtimeValues();
+    for (String key :
+        List.of(
+            "qits.certificates.acme.writer",
+            "qits.certificates.acme.mode",
+            "qits.certificates.temporary.enabled",
+            "qits.certificates.temporary.validity",
+            "qits.certificates.temporary.at-start")) {
+      assertTrue(!values.containsKey(key), key + " is set in application.properties");
+    }
+    SmallRyeConfig config = nativeConfig(values, DEPLOYER, true);
+    AcmeSettings acme = config.getConfigMapping(AcmeSettings.class);
+    assertEquals(false, acme.writer());
+    assertEquals(AcmeSettings.Mode.STAGING, acme.mode());
+    assertEquals(java.util.Optional.of(Path.of("/work/edge-letsencrypt")), acme.importDir());
+    assertEquals(
+        "http://dev-qits-egress:8081/hetzner/v1/", acme.hetznerApiUrl(), "the egress path");
+    TemporarySettings temporary = config.getConfigMapping(TemporarySettings.class);
+    assertEquals(true, temporary.enabled());
+    assertEquals(true, temporary.atStart());
+    assertEquals(java.time.Duration.ofDays(14), temporary.validity());
+  }
+
+  /** qits-3257 C2: the writer is switched by the deployer's settings, above Runtime Values. */
+  @Test
+  void theWriterSettingsTakeEffectInTheNativeImage() throws Exception {
+    Map<String, String> environment = new HashMap<>(DEPLOYER);
+    environment.put("QITS_CERTIFICATES_ACME_WRITER", "true");
+    environment.put("QITS_CERTIFICATES_ACME_MODE", "production");
+    environment.put("QITS_CERTIFICATES_TEMPORARY_ENABLED", "false");
+    SmallRyeConfig config = nativeConfig(runtimeValues(), environment, true);
+    AcmeSettings acme = config.getConfigMapping(AcmeSettings.class);
+    assertEquals(true, acme.writer());
+    assertEquals(AcmeSettings.Mode.PRODUCTION, acme.mode());
+    assertEquals(false, config.getConfigMapping(TemporarySettings.class).enabled());
+  }
+
   private static SmallRyeConfig nativeConfig(
       Map<String, String> runtimeValues, Map<String, String> environment) {
+    return nativeConfig(runtimeValues, environment, false);
+  }
+
+  private static SmallRyeConfig nativeConfig(
+      Map<String, String> runtimeValues, Map<String, String> environment, boolean mappings) {
     SmallRyeConfigBuilder builder =
         new SmallRyeConfigBuilder()
             .addDefaultInterceptors()
@@ -123,6 +174,14 @@ class NativeConfigResolutionTest {
       if (factory.getClass().getName().startsWith("eu.wohlben.qits.")) {
         builder.withSources(factory);
       }
+    }
+    if (mappings) {
+      // Quarkus' own Duration converter, which the binary carries ("30d", "10m").
+      builder
+          .withConverter(
+              java.time.Duration.class, 200, new io.quarkus.runtime.configuration.DurationConverter())
+          .withMapping(AcmeSettings.class)
+          .withMapping(TemporarySettings.class);
     }
     return builder.build();
   }

@@ -189,6 +189,9 @@ class PublicCertificateResourceTest {
 
   @Test
   void noCertificateYetIs503() {
+    // Nothing held and no ACTIVE anchor, so no temporary certificate can be made either (qits-3257;
+    // with an anchor, TemporaryCertificateTest shows the temporary one served instead).
+    ca.stage();
     Response answer = KeyListener.https().header("Authorization", service("qits-edge")).get(A1);
     assertEquals(503, answer.statusCode());
     assertEquals("no certificate yet", answer.jsonPath().getString("error"));
