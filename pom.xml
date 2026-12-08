@@ -53,9 +53,9 @@
         <!-- The v7 id generator (qits-2910): Ids.newId() mints a time-ordered UUID. -->
         <qits.id-core.version>2026.1130.221817</qits.id-core.version>
         <!-- Machine identity: the rollout gate every sibling shares. -->
-        <qits.auth-core.version>2026.1129.90331</qits.auth-core.version>
+        <qits.auth-core.version>2026.1208.172458</qits.auth-core.version>
         <!-- Caller stamping on inbound and outbound HTTP. -->
-        <qits.http-core.version>2026.1129.90331</qits.http-core.version>
+        <qits.http-core.version>2026.1208.172458</qits.http-core.version>
         <!-- OTLP export to qits-observability through the edge, with the `qits` client's bearer. -->
         <qits.telemetry-core.version>2026.1106.507</qits.telemetry-core.version>
         <!-- The user-story framework and the recording service mocks (test scope): the userflow
