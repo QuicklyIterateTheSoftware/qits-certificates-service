@@ -26,6 +26,8 @@ import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.eclipse.microprofile.jwt.JsonWebToken;
@@ -43,9 +45,9 @@ import org.jboss.resteasy.reactive.server.ServerExceptionMapper;
  * <p><b>A1 is served only on the 8443 TLS listener</b> (tls/KeyListenerOnly answers 404 on 8080),
  * and only to a bearer with {@code qits:system} whose principal is {@code application:<app>}: not
  * an exchanged token, a person, an agent or a project. Every answer of A1 writes one audit line
- * (never the key). A 304 records the caller as the holder of the current serial alone; a 200
- * records the serial served and the one {@code If-None-Match} named, as the caller may ignore the
- * new one (qits-3258).
+ * (never the key). {@code If-None-Match} naming the current serial alone acknowledges it: the
+ * caller is recorded as holding that one only. Any other answer adds the served serial and keeps
+ * those {@code If-None-Match} named, as the caller may ignore a new one (qits-3258).
  *
  * <p>While no Let's Encrypt certificate is held, A1 serves the TEMPORARY one (platform CA, {@code
  * temporary: true}), made on the spot if need be. 503 remains only for when none can be made.
@@ -145,15 +147,13 @@ public class PublicCertificateResource {
     PublicCertificate current = held.get();
     String etag = "\"" + current.serial() + "\"";
     if (matches(ifNoneMatch, current.serial())) {
-      // The caller holds the current serial: that acknowledges it, and ends its warnings.
-      holders.record(principal, current.serial());
+      recordHolder(principal, current.serial(), ifNoneMatch, true);
       audit("NOT_MODIFIED", principal, current.serial(), null);
       return Response.notModified().header("ETag", etag).header("Cache-Control", "no-store").build();
     }
     // Served is not taken: the caller may ignore it (the SAN rule), so the serial it asked with
     // stays recorded until it acknowledges a newer one.
-    holders.served(principal, current.serial());
-    heldSerial(ifNoneMatch).ifPresent(serial -> holders.served(principal, serial));
+    recordHolder(principal, current.serial(), ifNoneMatch, false);
     audit("SERVED", principal, current.serial(), null);
     return Response.ok(PublicCertificateDto.of(current))
         .header("ETag", etag)
@@ -219,21 +219,45 @@ public class PublicCertificateResource {
   }
 
   /**
-   * The serial a caller says it holds: {@code If-None-Match} naming exactly one serial this service
-   * served. Anything else (a list, junk, an unknown serial) records nothing.
+   * The serials {@code If-None-Match} names that this service served, canonical and in order.
+   * Junk and unknown serials are left out.
    */
-  private Optional<String> heldSerial(String ifNoneMatch) {
-    if (ifNoneMatch == null || ifNoneMatch.contains(",")) {
-      return Optional.empty();
+  private List<String> namedSerials(String ifNoneMatch) {
+    if (ifNoneMatch == null) {
+      return List.of();
     }
-    String value = ifNoneMatch.strip();
-    if (value.startsWith("W/")) {
-      value = value.substring(2);
+    List<String> named = new ArrayList<>();
+    for (String tag : ifNoneMatch.split(",")) {
+      String value = tag.strip();
+      if (value.startsWith("W/")) {
+        value = value.substring(2);
+      }
+      if (value.length() >= 2 && value.startsWith("\"") && value.endsWith("\"")) {
+        value = value.substring(1, value.length() - 1);
+      }
+      Serials.parse(value)
+          .filter(serial -> !named.contains(serial))
+          .filter(serial -> serials.find(serial).isPresent())
+          .ifPresent(named::add);
     }
-    if (value.length() >= 2 && value.startsWith("\"") && value.endsWith("\"")) {
-      value = value.substring(1, value.length() - 1);
+    return named;
+  }
+
+  /**
+   * Records what the caller holds. {@code If-None-Match} naming the current serial alone is the
+   * acknowledgement: the caller holds that one only. Otherwise the served serial and every serial it
+   * named are kept, as it may hold any of them (a client sends a serial it ignored as a second tag).
+   */
+  private void recordHolder(String principal, String current, String ifNoneMatch, boolean notModified) {
+    List<String> named = namedSerials(ifNoneMatch);
+    if (notModified && named.equals(List.of(current))) {
+      holders.record(principal, current);
+      return;
     }
-    return Serials.parse(value).filter(serial -> serials.find(serial).isPresent());
+    holders.served(principal, current);
+    for (String serial : named) {
+      holders.served(principal, serial);
+    }
   }
 
   /** The caller's workload principal, {@code application:<app>} for a service. */

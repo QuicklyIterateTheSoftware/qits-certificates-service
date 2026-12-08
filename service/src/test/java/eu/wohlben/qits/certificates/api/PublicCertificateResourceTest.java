@@ -146,7 +146,21 @@ class PublicCertificateResourceTest {
         java.util.Set.of(old.serial(), current.serial()),
         java.util.Set.copyOf(status.jsonPath().getList("holders.serial")));
 
-    // A 304 for the new serial acknowledges it: the old row goes.
+    // A 304 to a list that still names the old serial (a client that ignored the new one sends
+    // both) acknowledges nothing.
+    assertEquals(
+        304,
+        KeyListener.https()
+            .header("Authorization", service("qits-mirror"))
+            .header("If-None-Match", "\"" + old.serial() + "\", \"" + current.serial() + "\"")
+            .get(A1)
+            .statusCode());
+    status = given().header("Authorization", service("qits-ci")).get(A2);
+    assertEquals(
+        java.util.Set.of(old.serial(), current.serial()),
+        java.util.Set.copyOf(status.jsonPath().getList("holders.serial")));
+
+    // A 304 for the new serial alone acknowledges it: the old row goes.
     assertEquals(
         304,
         KeyListener.https()

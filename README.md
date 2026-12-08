@@ -352,8 +352,9 @@ is held and no temporary one can be made. An
 exchanged token, a person, an agent or a project gets 403. Every answer writes one audit line,
 `certificates decision=SERVED|NOT_MODIFIED|REFUSED kind=public principal=<p> serial=<s>`, never the
 key. Every answer records the caller as a **holder** (`certificates_holder`, one row per holder and
-serial). A 304 is the acknowledgement: the caller holds the current serial, and its other rows go.
-A 200 adds the served serial and keeps the one `If-None-Match` named (if this service served it),
+serial). `If-None-Match` naming the current serial alone is the acknowledgement: the caller holds
+that one, and its other rows go. Any other answer adds the served serial and keeps every serial
+`If-None-Match` named (those this service served),
 because a consumer may ignore a new certificate (the SAN rule), and the deployer fetches for many
 services under one principal and never acknowledges.
 
