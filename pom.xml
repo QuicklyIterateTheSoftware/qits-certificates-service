@@ -71,7 +71,7 @@
         <!-- The event bus client (qits-3257): CertificateIssued and CertificateExpiring are
              published through it, and the project lifecycle is consumed through it. The version
              qits-network-access-service pins. -->
-        <qits.eventstream.version>2026.1208.190358</qits.eventstream.version>
+        <qits.eventstream.version>2026.1208.232913</qits.eventstream.version>
         <!-- The datasource resilience pair (PatientPgDriver), named by the datasource block. -->
         <qits.db-core.version>2026.1107.191249</qits.db-core.version>
         <!-- The ACME client, at the version qits-edge-service pins. -->
