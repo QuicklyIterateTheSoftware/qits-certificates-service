@@ -94,6 +94,13 @@ public interface AcmeSettings {
    */
   Optional<Path> importDir();
 
+  /**
+   * Where to write the served certificate as {@code current/tls.{crt,key}} ({@link SeedExport}).
+   * Set only by the bootstrap's seed stack, for its seed registry (qits-3273). Absent: nothing is
+   * written.
+   */
+  Optional<Path> exportDir();
+
   /** A certificate whose expiry is nearer than this is due. */
   @WithDefault("30d")
   Duration renewBefore();

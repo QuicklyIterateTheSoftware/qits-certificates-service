@@ -147,6 +147,11 @@ class WriterWatchTest {
     }
 
     @Override
+    public Optional<Path> exportDir() {
+      return Optional.empty();
+    }
+
+    @Override
     public Duration renewBefore() {
       return Duration.ofDays(30);
     }

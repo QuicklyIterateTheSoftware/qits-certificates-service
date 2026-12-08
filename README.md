@@ -326,6 +326,20 @@ serial, once). `postgresql:eventstream` is the event bus's outbox and claims.
 | `qits.certificates.acme.hetzner-api-url` | `http://${QITS_ENVIRONMENT:dev}-qits-egress:8081/hetzner/v1/` | |
 | `qits.certificates.acme.hetzner-token-file` | none | direct calls only (a seed start) |
 | `qits.certificates.acme.email` | `hostmaster@<domain>` | for a new account |
+| `qits.certificates.acme.export-dir` | none | a cold boot only: where the served pair is written |
+
+**A cold boot** (qits-3273). The bootstrap starts this service in its seed stack as the writer
+(`writer=true`, `mode=production`), on an empty store. Two settings exist only for that start:
+
+- `hetzner-token-file` and `hetzner-api-url=https://api.hetzner.cloud/v1/`: DNS-01 calls Hetzner
+  directly with the operator's token, because qits-egress does not run yet.
+- `export-dir`: the served pair is written to `<dir>/current/tls.{crt,key}`
+  (`publiccert/SeedExport`), with `current` switched in one rename. The seed registry reads it and
+  serves `registry.qits.<domain>` with it. It holds the temporary certificate at once and the
+  Let's Encrypt one when the first order lands.
+
+The deployed service sets neither: it calls Hetzner through qits-egress and hands its certificate
+out through A1.
 
 Bouncy Castle is registered as a JCA provider (`quarkus.security.security-providers=BC`), because
 acme4j asks for it by name. It is added after the JDK's providers, so the CA's keys and signatures

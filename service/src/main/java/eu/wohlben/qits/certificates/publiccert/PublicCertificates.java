@@ -39,6 +39,8 @@ public class PublicCertificates {
 
   @Inject ExpiringHolders expiring;
 
+  @Inject SeedExport export;
+
   private volatile PublicCertificate trusted;
 
   private volatile PublicCertificate temporary;
@@ -136,6 +138,7 @@ public class PublicCertificates {
     if (replaced != null) {
       tellTemporaryHolders();
     }
+    export.export(current());
     return trusted();
   }
 
@@ -147,6 +150,12 @@ public class PublicCertificates {
    * @return the temporary certificate now held, if any
    */
   public synchronized Optional<PublicCertificate> reloadTemporary() {
+    Optional<PublicCertificate> held = readTemporary();
+    export.export(current());
+    return held;
+  }
+
+  private Optional<PublicCertificate> readTemporary() {
     Optional<PublicCertificate> read;
     try {
       read = PublicCertificate.current(temporaryStore());
@@ -182,6 +191,7 @@ public class PublicCertificates {
   public synchronized void forget() {
     trusted = null;
     temporary = null;
+    export.forget();
   }
 
   /** A serial recorded for the first time: CertificateIssued. */
