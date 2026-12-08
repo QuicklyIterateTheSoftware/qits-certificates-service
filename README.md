@@ -412,6 +412,10 @@ is down. `certificate_reload: restart`: a new certificate redeploys the service,
 few seconds without the key listener; the deployer falls back to the volume for anything it
 deploys in them.
 
+**The cutover** (qits-3289) is `ingress: direct` beside `tls: wildcard`: qits-dns answers
+`certificates.qits.<domain>` with this service's VIP, and callers reach 443 there. Nothing changes
+inside the service, and the deployer's A1 fetch by the alias on 8443 is not affected.
+
 **Off without a release:** `QITS_INGRESS_TLS_ENABLED=false` (`qits deployments settings set`,
 applied on the next deploy) keeps the certificate and turns all of it off: no 443, no gate.
 
