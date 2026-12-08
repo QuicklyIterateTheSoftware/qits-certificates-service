@@ -16,7 +16,7 @@ import org.jboss.logging.Logger;
 
 /**
  * The daily pass of qits-3258: one {@link CertificateExpiring} per holder whose serial is not the
- * current one, from seven days before that serial's {@code notAfter} until the holder fetches a
+ * current one, from seven days before that serial's {@code notAfter} until the holder acknowledges a
  * newer serial or the serial expires. The daily repeat covers a lost event; A2's holder list shows
  * who lags.
  *

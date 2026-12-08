@@ -351,7 +351,11 @@ answers the temporary one (`temporary: true`). 503 `{"error":"no certificate yet
 is held and no temporary one can be made. An
 exchanged token, a person, an agent or a project gets 403. Every answer writes one audit line,
 `certificates decision=SERVED|NOT_MODIFIED|REFUSED kind=public principal=<p> serial=<s>`, never the
-key. A 200 or 304 records the caller as a **holder** of that serial (`certificates_holder`).
+key. Every answer records the caller as a **holder** (`certificates_holder`, one row per holder and
+serial). A 304 is the acknowledgement: the caller holds the current serial, and its other rows go.
+A 200 adds the served serial and keeps the one `If-None-Match` named (if this service served it),
+because a consumer may ignore a new certificate (the SAN rule), and the deployer fetches for many
+services under one principal and never acknowledges.
 
 **Serial text.** Every serial this service writes (A1's `serial` and `ETag`, A2, holders,
 `CertificateIssued`, `CertificateExpiring`, the audit lines) has one canonical form: the lower-case
@@ -372,8 +376,8 @@ announced, after a crash, is announced at the next start.
 
 **E2 `CertificateExpiring`** (qits-3258): a daily pass at 06:00 (`publiccert/ExpiringHolders`)
 publishes `{kind, holder, serial, notAfter, currentSerial}` for each holder whose serial is not the
-current one, from seven days before that serial's `notAfter` until the holder fetches a newer
-serial or the serial expires. The daily repeat covers a lost event. A temporary serial is warned at
+current one, from seven days before that serial's `notAfter` until the holder acknowledges a
+newer serial (a 304 for it) or the serial expires. The daily repeat covers a lost event. A temporary serial is warned at
 once, not from seven days before its `notAfter`. When the current certificate itself expires within
 seven days, the pass logs an ERROR: no newer serial exists. While the temporary one is current it
 logs a WARN instead.

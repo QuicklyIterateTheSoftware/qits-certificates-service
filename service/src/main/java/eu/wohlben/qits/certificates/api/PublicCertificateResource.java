@@ -13,6 +13,7 @@ import eu.wohlben.qits.certificates.publiccert.AcmeSettings;
 import eu.wohlben.qits.certificates.publiccert.Holders;
 import eu.wohlben.qits.certificates.publiccert.PublicCertificate;
 import eu.wohlben.qits.certificates.publiccert.PublicCertificates;
+import eu.wohlben.qits.certificates.publiccert.PublicSerials;
 import io.quarkus.security.Authenticated;
 import io.quarkus.security.UnauthorizedException;
 import io.quarkus.security.identity.SecurityIdentity;
@@ -42,7 +43,9 @@ import org.jboss.resteasy.reactive.server.ServerExceptionMapper;
  * <p><b>A1 is served only on the 8443 TLS listener</b> (tls/KeyListenerOnly answers 404 on 8080),
  * and only to a bearer with {@code qits:system} whose principal is {@code application:<app>}: not
  * an exchanged token, a person, an agent or a project. Every answer of A1 writes one audit line
- * (never the key), and the caller is recorded as a holder of the serial it got.
+ * (never the key). A 304 records the caller as the holder of the current serial alone; a 200
+ * records the serial served and the one {@code If-None-Match} named, as the caller may ignore the
+ * new one (qits-3258).
  *
  * <p>While no Let's Encrypt certificate is held, A1 serves the TEMPORARY one (platform CA, {@code
  * temporary: true}), made on the spot if need be. 503 remains only for when none can be made.
@@ -55,6 +58,8 @@ public class PublicCertificateResource {
   @Inject PublicCertificates certificates;
 
   @Inject Holders holders;
+
+  @Inject PublicSerials serials;
 
   @Inject eu.wohlben.qits.certificates.publiccert.TemporaryCertificate temporary;
 
@@ -139,11 +144,16 @@ public class PublicCertificateResource {
     }
     PublicCertificate current = held.get();
     String etag = "\"" + current.serial() + "\"";
-    holders.record(principal, current.serial());
     if (matches(ifNoneMatch, current.serial())) {
+      // The caller holds the current serial: that acknowledges it, and ends its warnings.
+      holders.record(principal, current.serial());
       audit("NOT_MODIFIED", principal, current.serial(), null);
       return Response.notModified().header("ETag", etag).header("Cache-Control", "no-store").build();
     }
+    // Served is not taken: the caller may ignore it (the SAN rule), so the serial it asked with
+    // stays recorded until it acknowledges a newer one.
+    holders.served(principal, current.serial());
+    heldSerial(ifNoneMatch).ifPresent(serial -> holders.served(principal, serial));
     audit("SERVED", principal, current.serial(), null);
     return Response.ok(PublicCertificateDto.of(current))
         .header("ETag", etag)
@@ -206,6 +216,24 @@ public class PublicCertificateResource {
       }
     }
     return false;
+  }
+
+  /**
+   * The serial a caller says it holds: {@code If-None-Match} naming exactly one serial this service
+   * served. Anything else (a list, junk, an unknown serial) records nothing.
+   */
+  private Optional<String> heldSerial(String ifNoneMatch) {
+    if (ifNoneMatch == null || ifNoneMatch.contains(",")) {
+      return Optional.empty();
+    }
+    String value = ifNoneMatch.strip();
+    if (value.startsWith("W/")) {
+      value = value.substring(2);
+    }
+    if (value.length() >= 2 && value.startsWith("\"") && value.endsWith("\"")) {
+      value = value.substring(1, value.length() - 1);
+    }
+    return Serials.parse(value).filter(serial -> serials.find(serial).isPresent());
   }
 
   /** The caller's workload principal, {@code application:<app>} for a service. */

@@ -120,6 +120,59 @@ class PublicCertificateResourceTest {
   }
 
   @Test
+  void aHolderKeepsItsOldSerialUntilItAcknowledgesTheNewOneWithA304() {
+    Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+    PublicCertificate old =
+        stage.serve(PublicPems.make(NAMES, now.minus(80, ChronoUnit.DAYS), now.plus(5, ChronoUnit.DAYS), false));
+    assertEquals(
+        304,
+        KeyListener.https()
+            .header("Authorization", service("qits-mirror"))
+            .header("If-None-Match", "\"" + old.serial() + "\"")
+            .get(A1)
+            .statusCode());
+    PublicCertificate current = stage.serve(pair());
+
+    // Served the new one while it holds the old one: it may ignore it, so both are recorded.
+    assertEquals(
+        200,
+        KeyListener.https()
+            .header("Authorization", service("qits-mirror"))
+            .header("If-None-Match", "\"" + old.serial() + "\"")
+            .get(A1)
+            .statusCode());
+    Response status = given().header("Authorization", service("qits-ci")).get(A2);
+    assertEquals(
+        java.util.Set.of(old.serial(), current.serial()),
+        java.util.Set.copyOf(status.jsonPath().getList("holders.serial")));
+
+    // A 304 for the new serial acknowledges it: the old row goes.
+    assertEquals(
+        304,
+        KeyListener.https()
+            .header("Authorization", service("qits-mirror"))
+            .header("If-None-Match", "\"" + current.serial() + "\"")
+            .get(A1)
+            .statusCode());
+    status = given().header("Authorization", service("qits-ci")).get(A2);
+    assertEquals(List.of(current.serial()), status.jsonPath().getList("holders.serial"));
+  }
+
+  @Test
+  void anUnknownSerialInIfNoneMatchRecordsNothing() {
+    PublicCertificate held = stage.serve(pair());
+    assertEquals(
+        200,
+        KeyListener.https()
+            .header("Authorization", service("qits-mirror"))
+            .header("If-None-Match", "\"abc123\"")
+            .get(A1)
+            .statusCode());
+    Response status = given().header("Authorization", service("qits-ci")).get(A2);
+    assertEquals(List.of(held.serial()), status.jsonPath().getList("holders.serial"));
+  }
+
+  @Test
   void theSerialIsTheCanonicalTextAndIfNoneMatchIgnoresCaseAndLeadingZeros() {
     PublicPems.Pair pair = pair();
     PublicCertificate held = stage.serve(pair);

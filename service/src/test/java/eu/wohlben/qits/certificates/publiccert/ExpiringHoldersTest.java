@@ -90,6 +90,29 @@ class ExpiringHoldersTest {
   }
 
   @Test
+  void aHolderServedTheNewSerialIsWarnedAboutTheOldUntilItAcknowledges() {
+    PublicCertificate old = serve(10);
+    holders.served("application:qits-deployments", old.serial());
+    holders.served("application:qits-mirror", old.serial());
+    PublicCertificate current = serve(90);
+    // Both were served the new one; neither acknowledged it with a 304.
+    holders.served("application:qits-deployments", current.serial());
+    holders.served("application:qits-mirror", current.serial());
+
+    clock.set(base.plus(Duration.ofDays(4)));
+    assertEquals(
+        List.of("application:qits-deployments", "application:qits-mirror"),
+        expiring.pass().stream().map(CertificateExpiring::holder).toList());
+
+    holders.record("application:qits-mirror", current.serial());
+    clock.set(base.plus(Duration.ofDays(5)));
+    assertEquals(
+        List.of("application:qits-deployments"),
+        expiring.pass().stream().map(CertificateExpiring::holder).toList(),
+        "the deployer never acknowledges, so its services on the old serial still hear of it");
+  }
+
+  @Test
   void anExpiredSerialIsNoLongerWarned() {
     PublicCertificate old = serve(10);
     holders.record("application:qits-mirror", old.serial());
