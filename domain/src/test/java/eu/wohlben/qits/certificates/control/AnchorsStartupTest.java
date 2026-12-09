@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -123,13 +124,17 @@ class AnchorsStartupTest {
     assertFalse(restarted.readiness().up());
   }
 
-  @Test
-  void aSecondActiveAnchorIsAnErrorNamingBoth() throws Exception {
-    String first = oneActive();
+  /**
+   * An ACTIVE anchor made on another volume at {@code createdAt} and copied into this one, as a
+   * past startup race left it.
+   */
+  Anchor strayActive(Instant createdAt) throws Exception {
     Path other = Files.createTempDirectory(ca, "other");
-    Anchors elsewhere = on(other);
+    Anchors elsewhere =
+        new Anchors(other, AnchorPolicy.defaults("dev"), new MutableClock(createdAt));
     elsewhere.start();
     Anchor stray = elsewhere.all().get(0);
+    assertEquals(AnchorStatus.ACTIVE, stray.status());
     Path target = ca.resolve("anchors").resolve(stray.directory().getFileName());
     Files.createDirectories(target);
     try (Stream<Path> files = Files.list(stray.directory())) {
@@ -137,7 +142,11 @@ class AnchorsStartupTest {
         Files.copy(file, target.resolve(file.getFileName()));
       }
     }
+    return stray;
+  }
 
+  /** Runs {@code body} and returns every ERROR line {@link Anchors} logged meanwhile. */
+  static List<String> errorsDuring(ThrowingRunnable body) throws Exception {
     List<String> errors = new CopyOnWriteArrayList<>();
     Handler capture =
         new Handler() {
@@ -146,8 +155,7 @@ class AnchorsStartupTest {
             if (record.getLevel().intValue() >= Level.SEVERE.intValue()) {
               String message = record.getMessage();
               Object[] parameters = record.getParameters();
-              errors.add(
-                  parameters == null ? message : String.format(message, parameters));
+              errors.add(parameters == null ? message : String.format(message, parameters));
             }
           }
 
@@ -159,23 +167,93 @@ class AnchorsStartupTest {
         };
     Logger logger = Logger.getLogger(Anchors.class.getName());
     logger.addHandler(capture);
-    Anchors restarted = on(ca);
     try {
-      restarted.start();
+      body.run();
     } finally {
       logger.removeHandler(capture);
     }
+    return errors;
+  }
+
+  interface ThrowingRunnable {
+    void run() throws Exception;
+  }
+
+  static Anchor byId(Anchors anchors, String id) {
+    return anchors.all().stream().filter(a -> a.id().equals(id)).findFirst().orElseThrow();
+  }
+
+  @Test
+  void aSecondActiveAnchorIsDemotedAndReadinessComesUp() throws Exception {
+    String first = oneActive();
+    Anchor stray = strayActive(T0.plus(Duration.ofMinutes(5)));
+    Instant restartAt = T0.plus(Duration.ofHours(2));
+    Anchors restarted = new Anchors(ca, AnchorPolicy.defaults("dev"), new MutableClock(restartAt));
+
+    List<String> errors = errorsDuring(restarted::start);
 
     assertEquals(2, entries().size(), "nothing is made or removed");
-    assertFalse(restarted.readiness().up());
-    assertEquals("2 ACTIVE anchors are loaded, not 1", restarted.readiness().reason());
+    assertEquals(AnchorStatus.ACTIVE, byId(restarted, first).status());
+    Anchor demoted = byId(restarted, stray.id());
+    assertEquals(AnchorStatus.RETIRING, demoted.status());
+    assertEquals(restartAt.plus(restarted.policy().retiringFor()), demoted.state().retiresAt());
+    assertTrue(restarted.readiness().up(), restarted.readiness().reason());
+    assertEquals(first, restarted.readiness().active().id());
+    assertEquals(first, restarted.signer().orElseThrow().anchor().id());
     assertTrue(
-        errors.stream()
-            .anyMatch(
-                e ->
-                    e.contains("2 ACTIVE anchors")
-                        && e.contains(first)
-                        && e.contains(stray.id())),
+        errors.stream().anyMatch(e -> e.contains(first) && e.contains(stray.id())),
         errors.toString());
+    Path state =
+        ca.resolve("anchors").resolve(stray.directory().getFileName()).resolve("state.json");
+    String onDisk = Files.readString(state);
+    assertEquals(AnchorStatus.RETIRING, AnchorState.parse(onDisk).status());
+    assertEquals(
+        List.of(first, stray.id()),
+        restarted.bundle().anchors().stream().map(Anchor::id).toList(),
+        "ACTIVE first, then the RETIRING one");
+  }
+
+  @Test
+  void threeActiveAnchorsKeepTheOldestAndDemoteTheOthers() throws Exception {
+    String first = oneActive();
+    Anchor second = strayActive(T0.plus(Duration.ofMinutes(5)));
+    Anchor third = strayActive(T0.plus(Duration.ofMinutes(10)));
+    Anchors restarted = on(ca);
+
+    List<String> errors = errorsDuring(restarted::start);
+
+    assertEquals(3, entries().size(), "nothing is made or removed");
+    assertEquals(AnchorStatus.ACTIVE, byId(restarted, first).status());
+    assertEquals(AnchorStatus.RETIRING, byId(restarted, second.id()).status());
+    assertEquals(AnchorStatus.RETIRING, byId(restarted, third.id()).status());
+    assertTrue(restarted.readiness().up(), restarted.readiness().reason());
+    assertEquals(first, restarted.readiness().active().id());
+    assertTrue(
+        errors.stream().anyMatch(e -> e.contains(second.id()) && e.contains(first)),
+        errors.toString());
+    assertTrue(
+        errors.stream().anyMatch(e -> e.contains(third.id()) && e.contains(first)),
+        errors.toString());
+  }
+
+  @Test
+  void aDemotedAnchorIsRetiredOnceItsRetiresAtHasPassed() throws Exception {
+    String first = oneActive();
+    Anchor stray = strayActive(T0.plus(Duration.ofMinutes(5)));
+    MutableClock clock = new MutableClock(T0);
+    Anchors restarted = new Anchors(ca, AnchorPolicy.defaults("dev"), clock);
+    restarted.start();
+    Anchor demoted = byId(restarted, stray.id());
+    assertEquals(AnchorStatus.RETIRING, demoted.status());
+
+    clock.set(demoted.state().retiresAt());
+    restarted.tick();
+
+    Path dir = ca.resolve("anchors").resolve(stray.directory().getFileName());
+    assertEquals(AnchorStatus.RETIRED, byId(restarted, stray.id()).status());
+    assertFalse(Files.exists(dir.resolve("key.pem")), "its key is deleted");
+    assertTrue(Files.exists(dir.resolve("cert.pem")), "its certificate is kept");
+    assertEquals(List.of(first), restarted.bundle().anchors().stream().map(Anchor::id).toList());
+    assertTrue(restarted.readiness().up(), restarted.readiness().reason());
   }
 }

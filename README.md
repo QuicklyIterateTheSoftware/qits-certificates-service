@@ -54,8 +54,12 @@ Every tick reads the volume first, under the lock, and decides on what is on dis
 is in memory (qits-3257 incident 2026-12-07: the scheduled tick fired on an executor thread before
 the startup run had read the volume, saw nothing, and made a second ACTIVE anchor). Until the
 volume has been read once, readiness says `the anchors are not loaded yet`, signers find no anchor,
-and a rotation by hand is refused. A volume with two ACTIVE anchors logs an ERROR naming both, and
-readiness stays DOWN until one is moved off it.
+and a rotation by hand is refused. A volume with two (or more) ACTIVE anchors is repaired by
+the next tick, before anything else: the oldest (by `createdAt`, then id: the one that signs) stays
+ACTIVE, and every other becomes RETIRING with `retiresAt = now + leaf validity + P1D`, with an ERROR
+naming it and the one kept. A demoted anchor stays in the bundle for any leaf it signed but never
+signs again, and is then RETIRED like any other, its `key.pem` deleted. Only its `state.json` is
+rewritten, and no hand on the host is needed (qits-3446).
 
 1. **First boot** (the anchors directory holds no entry at all, asked of the volume under the
    lock): one ACTIVE anchor is made at once. An entry that does not read (a corrupt or
