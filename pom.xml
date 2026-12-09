@@ -53,9 +53,9 @@
         <!-- The v7 id generator (qits-2910): Ids.newId() mints a time-ordered UUID. -->
         <qits.id-core.version>2026.1130.221817</qits.id-core.version>
         <!-- Machine identity: the rollout gate every sibling shares. -->
-        <qits.auth-core.version>2026.1209.80039</qits.auth-core.version>
+        <qits.auth-core.version>2026.1209.120236</qits.auth-core.version>
         <!-- Caller stamping on inbound and outbound HTTP. -->
-        <qits.http-core.version>2026.1209.80039</qits.http-core.version>
+        <qits.http-core.version>2026.1209.120236</qits.http-core.version>
         <!-- OTLP export to qits-observability through the edge, with the `qits` client's bearer. -->
         <qits.telemetry-core.version>2026.1106.507</qits.telemetry-core.version>
         <!-- The user-story framework and the recording service mocks (test scope): the userflow
@@ -67,11 +67,11 @@
         <!-- qits-ingress-core (qits-3260): the wildcard certificate on a separate 443 listener
              (qits.ingress.tls.separate-listener), and the gate on every port. Needs the release
              that carries the separate listener (library commit 7f345d4). -->
-        <qits.ingress-core.version>2026.1207.153532</qits.ingress-core.version>
+        <qits.ingress-core.version>2026.1209.120236</qits.ingress-core.version>
         <!-- The event bus client (qits-3257): CertificateIssued and CertificateExpiring are
              published through it, and the project lifecycle is consumed through it. The version
              qits-network-access-service pins. -->
-        <qits.eventstream.version>2026.1209.91208</qits.eventstream.version>
+        <qits.eventstream.version>2026.1209.125318</qits.eventstream.version>
         <!-- The datasource resilience pair (PatientPgDriver), named by the datasource block. -->
         <qits.db-core.version>2026.1107.191249</qits.db-core.version>
         <!-- The ACME client, at the version qits-edge-service pins. -->
