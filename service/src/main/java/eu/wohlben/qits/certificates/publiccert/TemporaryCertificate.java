@@ -128,7 +128,8 @@ public class TemporaryCertificate {
     KeyPair pair = generator.generateKeyPair();
     Leaves.Leaf leaf =
         leaves.issueTemporaryPublic(List.copyOf(desired), pair.getPublic(), settings.validity());
-    new PemCertificateStore(certificates.temporaryStore()).install(pair, leaf.chainPem());
+    new PemCertificateStore(certificates.temporaryStore())
+        .install(pair, leaf.chainPem(), clock.instant());
     LOG.infof(
         "made a temporary public certificate %s for %d names, valid until %s, signed by the"
             + " platform CA (%s)",

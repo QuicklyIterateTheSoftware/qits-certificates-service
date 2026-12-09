@@ -53,7 +53,15 @@ public final class PemCertificateStore {
   }
 
   public void install(KeyPair keyPair, String certificatePem) throws Exception {
-    verifyMatches(keyPair, certificatePem);
+    install(keyPair, certificatePem, Instant.now());
+  }
+
+  /**
+   * Installs the pair after checking that the leaf is valid at {@code now}: the caller's clock, so a
+   * certificate made by that clock is checked by the same one (qits-3258).
+   */
+  public void install(KeyPair keyPair, String certificatePem, Instant now) throws Exception {
+    verifyMatches(keyPair, certificatePem, now);
     Files.createDirectories(root.resolve("versions"));
     String generation = Instant.now().toEpochMilli() + "-" + Ids.newId();
     Path directory = root.resolve("versions").resolve(generation);
@@ -74,7 +82,8 @@ public final class PemCertificateStore {
     move(next, root.resolve("current"));
   }
 
-  private static void verifyMatches(KeyPair keyPair, String certificatePem) throws Exception {
+  private static void verifyMatches(KeyPair keyPair, String certificatePem, Instant now)
+      throws Exception {
     X509Certificate leaf;
     try (var input =
         new java.io.ByteArrayInputStream(certificatePem.getBytes(StandardCharsets.US_ASCII))) {
@@ -84,7 +93,7 @@ public final class PemCertificateStore {
         leaf.getPublicKey().getEncoded(), keyPair.getPublic().getEncoded())) {
       throw new IllegalArgumentException("issued certificate does not match its private key");
     }
-    leaf.checkValidity();
+    leaf.checkValidity(java.util.Date.from(now));
   }
 
   private static void setPermissions(Path path, String permissions) throws IOException {
