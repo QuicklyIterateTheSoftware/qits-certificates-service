@@ -33,6 +33,11 @@ import org.jboss.logging.Logger;
  *       the next tick activates, rather than two ACTIVE ones.
  *   <li><b>Retirement</b>: a RETIRING anchor whose {@code retiresAt} has passed becomes RETIRED;
  *       its {@code key.pem} is deleted, its {@code cert.pem} kept.
+ *   <li><b>A second ACTIVE anchor</b> (left by a past startup race): before anything else, the
+ *       oldest ACTIVE anchor (by {@code createdAt}, then id — the one {@link #signer()} signs with)
+ *       stays ACTIVE and every other becomes RETIRING with {@code retiresAt = now + leaf validity +
+ *       P1D}, with an ERROR each. Only its {@code state.json} is rewritten; retirement then deletes
+ *       its key (qits-3446).
  * </ul>
  *
  * <p>Time is the injected {@link Clock}, so a test drives the whole path. Every write is
@@ -122,12 +127,12 @@ public class Anchors {
     List<Anchor> active = read.stream().filter(a -> a.status() == AnchorStatus.ACTIVE).toList();
     if (active.size() > 1) {
       LOG.errorf(
-          "the volume %s holds %d ACTIVE anchors: %s. Exactly one may be ACTIVE; readiness stays"
-              + " DOWN until the one that signed nothing is moved off %s.",
+          "the volume %s holds %d ACTIVE anchors: %s. Exactly one may be ACTIVE; the next tick keeps"
+              + " the oldest, %s, ACTIVE and demotes the others to RETIRING.",
           store.directory(),
           active.size(),
           String.join(", ", active.stream().map(Anchor::id).toList()),
-          store.directory());
+          first(active, AnchorStatus.ACTIVE).get().id());
     }
   }
 
@@ -146,8 +151,8 @@ public class Anchors {
   }
 
   /**
-   * One pass of the state machine at {@code clock.instant()}: first boot, activation, retirement
-   * and the renew-before check, in that order.
+   * One pass of the state machine at {@code clock.instant()}: the repair of a second ACTIVE
+   * anchor, first boot, activation, retirement and the renew-before check, in that order.
    *
    * @throws AnchorStoreException when the volume refuses a write; what was done before stays done
    */
@@ -166,6 +171,7 @@ public class Anchors {
   }
 
   private void advance(Instant now, List<Anchor> held) {
+    demoteSecondActive(now, held);
     Optional<Anchor> active = first(held, AnchorStatus.ACTIVE);
     Optional<Anchor> pending = first(held, AnchorStatus.PENDING);
 
@@ -231,6 +237,33 @@ public class Anchors {
           made.state().activatesAt(),
           active.get().id(),
           active.get().state().notAfter());
+    }
+  }
+
+  /**
+   * More than one ACTIVE anchor (a past startup race left a second one): the oldest stays ACTIVE,
+   * as it is the one {@link #signer()} signs with, and every other becomes RETIRING, so it stays in
+   * the bundle for the leaves it may have signed and is RETIRED by the retirement step. Only {@code
+   * state.json} is rewritten; no directory is made, moved or deleted (qits-3446).
+   */
+  private void demoteSecondActive(Instant now, List<Anchor> held) {
+    List<Anchor> active = held.stream().filter(a -> a.status() == AnchorStatus.ACTIVE).toList();
+    if (active.size() < 2) {
+      return;
+    }
+    Anchor kept = first(active, AnchorStatus.ACTIVE).get();
+    Instant retiresAt = now.plus(policy.retiringFor());
+    for (Anchor anchor : active) {
+      if (anchor.id().equals(kept.id())) {
+        continue;
+      }
+      Anchor demoted = replace(held, store.update(anchor, anchor.state().retiring(retiresAt)));
+      LOG.errorf(
+          "anchor %s was a second ACTIVE anchor: it is RETIRING until %s and never signs; anchor %s"
+              + " stays ACTIVE",
+          demoted.id(),
+          retiresAt,
+          kept.id());
     }
   }
 
