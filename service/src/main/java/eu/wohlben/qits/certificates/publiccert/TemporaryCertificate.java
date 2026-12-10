@@ -35,8 +35,8 @@ import org.jboss.logging.Logger;
  * PublicCertificates#trusted()}). Once a trusted certificate is held it is not served again.
  *
  * <p><b>When a new one is made</b>: none is held, a desired name is missing, or it is past two
- * thirds of its life. Asked at startup (after the first anchor and, in follower mode, after one
- * import), every hour, on each reconcile, and by A1 when nothing is held.
+ * thirds of its life. Asked at startup (after the first anchor), every hour, on each reconcile,
+ * and by A1 when nothing is held.
  */
 @ApplicationScoped
 public class TemporaryCertificate {
@@ -45,13 +45,11 @@ public class TemporaryCertificate {
 
   @Inject TemporarySettings settings;
 
-  @Inject AcmeSettings acme;
 
   @Inject PublicCertificates certificates;
 
   @Inject PublicCertificateManager manager;
 
-  @Inject EdgeImport importer;
 
   @Inject Leaves leaves;
 
@@ -60,9 +58,8 @@ public class TemporaryCertificate {
   @Inject eu.wohlben.qits.certificates.control.Entropy entropy;
 
   /**
-   * After AnchorRotation's first anchor (default priority) and the own 8443 leaf. In follower mode
-   * one import runs first, so a service that can take the edges' certificate never serves a
-   * temporary one, not even for the minute before the first scheduled import.
+   * After AnchorRotation's first anchor (default priority), the own 8443 leaf and {@link
+   * EdgeVolumeAdoption}, so an adopted certificate is never preceded by a temporary one.
    */
   void start(
       @Observes @Priority(jakarta.interceptor.Interceptor.Priority.APPLICATION + 700)
@@ -72,15 +69,8 @@ public class TemporaryCertificate {
     }
   }
 
-  /** The startup run: one import first in follower mode, then {@link #ensureSafely()}. */
+  /** The startup run: {@link #ensureSafely()}. */
   void firstStart() {
-    if (!acme.writer() && acme.importDir().isPresent()) {
-      try {
-        importer.importOnce();
-      } catch (Exception failure) {
-        LOG.warnf("the first import of the edges' certificate failed: %s", failure.getMessage());
-      }
-    }
     ensureSafely();
   }
 

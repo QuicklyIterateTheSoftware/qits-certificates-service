@@ -8,7 +8,7 @@
   "notBefore": "2026-01-01T00:00:00Z",
   "notAfter": "2026-01-01T00:00:00Z",
   "staging": false,
-  "mode": "follower",
+  "mode": "writer",
   "holders": [],
   "temporary": false
 }

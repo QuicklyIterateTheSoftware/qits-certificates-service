@@ -25,9 +25,6 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
  * AcmeSettings#hetznerApiUrl()} (the qits-egress {@code hetzner} route, with this service's own
  * {@code qits} bearer), and each TXT rrset it creates carries {@link #OWNER_LABEL}. The ACME
  * directory itself is called directly.
- *
- * <p><b>Production is refused unless this service is the writer.</b> The reconcile never asks for
- * it in follower mode; this check makes sure of it.
  */
 @ApplicationScoped
 @DefaultBean
@@ -49,7 +46,7 @@ public class LetsEncryptOrders implements AcmeOrders {
   @Override
   public void order(AcmeSettings.Mode mode, Set<String> names, Path store, Path account)
       throws Exception {
-    URI directory = directory(mode, settings.writer());
+    URI directory = directory(mode);
     String zone = domain.map(String::strip).filter(d -> !d.isEmpty()).orElseThrow(
         () -> new IllegalStateException("no domain: set QITS_DOMAIN"));
     HetznerRoute route =
@@ -68,17 +65,11 @@ public class LetsEncryptOrders implements AcmeOrders {
                 settings.dnsTimeout()));
   }
 
-  /** The directory of {@code mode}; production only for a writer. */
-  static URI directory(AcmeSettings.Mode mode, boolean writer) {
+  /** The directory of {@code mode}. */
+  static URI directory(AcmeSettings.Mode mode) {
     return switch (mode) {
       case STAGING -> STAGING;
-      case PRODUCTION -> {
-        if (!writer) {
-          throw new IllegalStateException(
-              "a production order needs qits.certificates.acme.writer=true");
-        }
-        yield PRODUCTION;
-      }
+      case PRODUCTION -> PRODUCTION;
       case OFF -> throw new IllegalStateException("ACME mode is off");
     };
   }

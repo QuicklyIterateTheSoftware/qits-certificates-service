@@ -86,6 +86,8 @@ public class CertificatesBootstrapIT {
         overrides.put("qits.certificates.acme.public-dir", ca.resolve("public").toString());
         overrides.put("qits.certificates.acme.import-dir", ca.resolve("edge").toString());
         overrides.put("qits.certificates.acme.reconcile-at-start", "false");
+        // No default, so the packaged start needs it (qits-3257); a -D argument, by property name.
+        overrides.put("qits.certificates.acme.mode", "production");
       } catch (IOException e) {
         throw new UncheckedIOException(e);
       }

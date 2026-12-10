@@ -46,9 +46,10 @@ memory: 256m
 # THE CA'S ONLY STORE: the anchors' certificates, keys and states, on the private volume
 # `qits-certificates-ca`, mounted at /work/ca (docker/Dockerfile creates it, uid 1001, mode 0700).
 #
-# THE EDGES' CERTIFICATE VOLUME, READ-ONLY (qits-3257 follower mode): the certificate and the ACME
-# account the edges hold today, imported into /work/ca/public so this service serves the same serial
-# and never orders the same names again. Dropped after cutover C2 and one renewal (F4.2).
+# THE EDGES' OLD CERTIFICATE VOLUME, READ-ONLY, FOR ONE MORE RELEASE (qits-3257 cleanup): follower
+# mode is gone; at start the service takes from it only what /work/ca/public lacks (the production
+# ACME account key, the Let's Encrypt certificate) and logs "own store: the production ACME account
+# key is present". The next release drops this mount.
 volumes: private:ca:/work/ca, shared:qits-edge-letsencrypt:/work/edge-letsencrypt:ro
 
 # The volume has ONE writer: the old container stops before the new one starts. Replicas stay at

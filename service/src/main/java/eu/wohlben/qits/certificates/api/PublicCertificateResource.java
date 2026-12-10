@@ -190,7 +190,7 @@ public class PublicCertificateResource {
         held == null ? null : held.notBefore(),
         held == null ? null : held.notAfter(),
         held == null ? null : held.staging(),
-        settings.writer() ? "writer" : "follower",
+        "writer",
         holders.all().stream().map(HolderDto::of).toList(),
         held == null ? null : held.temporary());
   }

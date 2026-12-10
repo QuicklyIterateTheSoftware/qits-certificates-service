@@ -213,38 +213,28 @@ every newer one is dropped too. A new project can therefore never push out an ex
 anything is dropped, each reconcile logs an ERROR naming the dropped projects and their names. The
 SAN list is still written in sorted order.
 
-**Follower mode, the default** (`qits.certificates.acme.writer=false`). The service orders nothing
-in production. Each minute it imports the edges' certificate and production account key from the
-read-only volume `qits-edge-letsencrypt` (`/work/edge-letsencrypt`), when the serial differs and
-it is not older, and serves it. Each reconcile logs `follower mode: would order: yes|no`. Its one
-order is the **staging proof**: when `public/staging` does not carry the desired names, one order
-from the Let's Encrypt staging directory, with its own staging account. That certificate is never
-served.
+**The only writer** (qits-3257; follower mode was removed in the cleanup after the edges were
+retired). Orders from the directory of `QITS_CERTIFICATES_ACME_MODE` (`off`, `staging` or
+`production`) when the Let's Encrypt certificate is missing, lacks a name, expires within 30 days,
+or is a staging certificate in production mode. The temporary certificate never counts: a writer
+that holds only that one orders.
 
-An import is compared with the Let's Encrypt certificate held, never with the temporary one, so it
-always replaces the temporary one. Two kinds of file on the volume are never imported: a
-self-signed placeholder (the bootstrap writes one so an edge can start) and a platform-CA
-certificate.
-
-**Writer mode** (cutover C2: `writer=true` and `mode=production`, set together as the settings
-`QITS_CERTIFICATES_ACME_WRITER=true` and `QITS_CERTIFICATES_ACME_MODE=production`). Orders from
-`mode`'s directory when the Let's Encrypt certificate is missing, lacks a name, expires within 30
-days, or is a staging certificate in production mode. The temporary certificate never counts: a
-writer that holds only that one orders. `writer=true` alone orders from staging and SERVES the
-staging certificate, which nothing trusts, so never set it alone on the live platform. A production
-order without `writer=true` is refused in code (`LetsEncryptOrders`).
-
-A writer imports nothing, but it keeps reading the edges' volume once a minute. Since edge release
-2 the private edge fetches A1 and copies a newer certificate onto that volume, so the volume moving
-to the serial this service serves is expected and only logged at INFO. A change to any other
-certificate means an edge still orders, and two writers order the same names (Let's Encrypt allows
-5 duplicates a week): each such change logs an ERROR, `writer mode: the edges' volume changed to
-...`.
-
-At the switch the writer keeps the imported certificate (it is already in the production store,
-which is the writer's served store) and orders only when the follower would have: its log line
-`follower mode: would order: no` before the switch means no order after it (`WriterCutoverTest`). This is the check the refinement asks for in the release after C2; F4.2 removes the
-mount and the check.
+- **No default for the mode.** Without `QITS_CERTIFICATES_ACME_MODE` the start is refused
+  (`SRCFG00014 ... qits.certificates.acme.mode is required`), so a missing setting never becomes
+  "no certificate" or the wrong directory. `off` orders nothing, on purpose.
+- **`QITS_CERTIFICATES_ACME_WRITER=false` refuses the start** (`AcmeStartCheck`): it asked for
+  follower mode. `true` or unset changes nothing.
+- **The own store alone.** The certificate and the ACME account key live in `/work/ca/public` on the
+  `qits-certificates-ca` volume. Each start logs what it holds, without key material
+  (`OwnStoreReport`): `own store: the production ACME account key is present (public key sha256
+  <16 hex>) and the store serves certificate <serial> until <time>`, or a WARN `own store: NO
+  production ACME account key ...` (the next order then registers a new account).
+- **The edges' old volume, one release only** (`EdgeVolumeAdoption`, TEMPORARY). While
+  `qits-edge-letsencrypt` is still mounted at `/work/edge-letsencrypt`, each start takes from it
+  what the own store lacks: the production account key (only when the own store has none) and the
+  Let's Encrypt certificate (only when the own store holds none or one that ends earlier; never a
+  self-signed placeholder or a platform-CA certificate). Nothing in the own store is ever replaced,
+  and nothing is read after the start. The next release drops the mount and this class.
 
 ### The temporary certificate (owner direction 2026-12-07)
 
@@ -260,8 +250,7 @@ and a cold boot needs no edge to order first.
   Encrypt certificate. The renewal decision reads only the Let's Encrypt one.
 - **Made** when none is held, a desired name is missing, or it is past two thirds of its life
   (`qits.certificates.temporary.validity`, 14 days, so a new one every 9 to 10 days). Asked at
-  startup (after the first anchor, and in follower mode after one import, so a service that can
-  take the edges' certificate never serves a temporary one), every hour, on each reconcile while one
+  startup (after the first anchor and after the old volume's certificate was adopted, if any), every hour, on each reconcile while one
   is in use, and by A1 when nothing is held. A1 answers 503 only when none can be made: no ACTIVE
   anchor, or no domain.
 - **The swap.** When a Let's Encrypt certificate arrives (an import or an order), it is served at
@@ -310,9 +299,9 @@ its 8082 certificate from this service. The ACME directory is called directly.
 
     /work/ca/public/
       production/{versions/<gen>/lets-encrypt.{crt,key}, current -> versions/<gen>}
-      staging/   (the staging proof, never served)
-      acme/production/account.key   (imported from the edges)
-      acme/staging/account.key      (the staging proof's own account)
+      staging/   (served only with mode=staging)
+      temporary/ (the platform-CA certificate, served while no Let's Encrypt one is held)
+      acme/<mode>/account.key       (the ACME account of each mode)
 
 **Database** (`postgresql:db`, datasource `certificates`, Flyway `db/certificates/migration`):
 `certificates_project`, `certificates_acme_lease`, `certificates_public_serial` (every served
@@ -320,10 +309,9 @@ serial, once). `postgresql:eventstream` is the event bus's outbox and claims.
 
 | Key | Default | |
 |---|---|---|
-| `qits.certificates.acme.writer` | `false` | follower mode |
-| `qits.certificates.acme.mode` | `staging` | `off`, `staging`, `production`: what a writer orders from |
-| `qits.certificates.acme.staging-proof` | `true` | the follower's staging order |
-| `qits.certificates.acme.import-dir` | `/work/edge-letsencrypt` | the edges' volume |
+| `qits.certificates.acme.mode` | none: required | `off`, `staging`, `production`: what this service orders from |
+| `qits.certificates.acme.writer` | none | only `false` matters: it refuses the start |
+| `qits.certificates.acme.import-dir` | `/work/edge-letsencrypt` | the edges' old volume, adopted from at start; one release only |
 | `qits.certificates.acme.public-dir` | `/work/ca/public` | |
 | `qits.certificates.acme.additional-names` | none | `QITS_CERTIFICATES_ACME_ADDITIONAL_NAMES` |
 | `qits.certificates.acme.environments` | `${QITS_ENVIRONMENT:dev}` | |
@@ -333,7 +321,7 @@ serial, once). `postgresql:eventstream` is the event bus's outbox and claims.
 | `qits.certificates.acme.export-dir` | none | a cold boot only: where the served pair is written |
 
 **A cold boot** (qits-3273). The bootstrap starts this service in its seed stack as the writer
-(`writer=true`, `mode=production`), on an empty store. Two settings exist only for that start:
+(`mode=production`), on an empty store. Two settings exist only for that start:
 
 - `hetzner-token-file` and `hetzner-api-url=https://api.hetzner.cloud/v1/`: DNS-01 calls Hetzner
   directly with the operator's token, because qits-egress does not run yet.

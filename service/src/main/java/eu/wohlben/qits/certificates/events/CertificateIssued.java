@@ -8,7 +8,8 @@ import java.util.UUID;
 
 /**
  * A new public certificate serial is served (qits-3257, contract E1). Published once per serial,
- * in follower mode ({@code source} IMPORTED) and in writer mode (ORDERED), through the outbox.
+ * ordered ({@code source} ORDERED) or taken from the edges' old volume (IMPORTED), through the
+ * outbox.
  *
  * <p>Payload: {@code kind} ("public"), {@code serial}, {@code previousSerial} (null for the first),
  * {@code names}, {@code addedNames} and {@code removedNames} against the previous serial, {@code

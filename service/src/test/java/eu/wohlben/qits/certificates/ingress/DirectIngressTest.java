@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import eu.wohlben.qits.certificates.api.Roles;
-import eu.wohlben.qits.certificates.publiccert.EdgeImport;
 import eu.wohlben.qits.certificates.publiccert.PublicCertificate;
 import eu.wohlben.qits.certificates.publiccert.PublicCertificateStage;
 import eu.wohlben.qits.certificates.support.Ca;
@@ -65,7 +64,6 @@ class DirectIngressTest {
 
   @Inject Ca ca;
 
-  @Inject EdgeImport importer;
 
   @Inject TemporaryCertificate temporary;
 
@@ -263,11 +261,10 @@ class DirectIngressTest {
     PublicPems.Pair good = pair(NAMES, 70);
     PublicPems.Pair broken =
         new PublicPems.Pair(good.chainPem(), pair(NAMES, 70).keyPem(), good.serial(), good.leaf());
-    PublicPems.writeCurrent(stage.importDir(), broken);
     try {
-      importer.importOnce();
-    } catch (Exception refused) {
-      // The import says so; what matters is what 443 serves.
+      stage.serve(broken);
+    } catch (RuntimeException refused) {
+      // The store read refuses it; what matters is what 443 serves.
     }
     settle();
     assertEquals(new BigInteger(first.serial(), 16), servedOn443(), "the invalid pair is not served");
@@ -275,8 +272,8 @@ class DirectIngressTest {
     // One that does not cover the served name is not taken either.
     try {
       stage.serve(pair(List.of("other.example.test"), 80));
-    } catch (IllegalStateException refusedByTheImport) {
-      // The import may refuse it already; either way 443 must not serve it.
+    } catch (IllegalStateException refused) {
+      // Either way 443 must not serve it.
     }
     settle();
     assertEquals(new BigInteger(first.serial(), 16), servedOn443(), "a certificate for other names");

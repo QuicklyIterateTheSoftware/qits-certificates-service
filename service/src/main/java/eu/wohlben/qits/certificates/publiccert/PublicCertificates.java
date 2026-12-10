@@ -14,11 +14,10 @@ import org.jboss.logging.Logger;
  * The public certificate this service serves, held in memory and read from its stores.
  *
  * <p><b>Two certificates, one served.</b> The TRUSTED one is the Let's Encrypt certificate in the
- * served store: {@code <public-dir>/production} in follower mode (the imports land there) and
- * {@code <public-dir>/<mode>} in writer mode. The TEMPORARY one (owner design 2026-12-07) is signed
+ * served store, {@code <public-dir>/<mode>}. The TEMPORARY one (owner design 2026-12-07) is signed
  * by the platform CA and lives in its own store, {@code <public-dir>/temporary}; {@link
  * TemporaryCertificate} makes it. A trusted certificate is always served when one is held; the
- * temporary one only while none is. The staging proof's store is never served.
+ * temporary one only while none is.
  *
  * <p>The renewal decision reads {@link #trusted()} only, so the temporary certificate never counts
  * as current.
@@ -49,14 +48,13 @@ public class PublicCertificates {
   private volatile PublicCertificate temporary;
 
   void start(@Observes @Priority(10) StartupEvent ignored) {
-    reload(settings.writer() ? PublicSerials.Source.ORDERED : PublicSerials.Source.IMPORTED);
+    reload(PublicSerials.Source.ORDERED);
     reloadTemporary();
   }
 
   /** The store of the trusted certificate. */
   public Path servedStore() {
-    AcmeSettings.Mode mode = settings.writer() ? settings.mode() : AcmeSettings.Mode.PRODUCTION;
-    return store(mode);
+    return store(settings.mode());
   }
 
   /** The store of one mode: {@code <public-dir>/<mode>}. */

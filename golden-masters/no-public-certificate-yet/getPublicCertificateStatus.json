@@ -4,7 +4,7 @@
   "notBefore": null,
   "notAfter": null,
   "staging": null,
-  "mode": "follower",
+  "mode": "writer",
   "holders": [],
   "temporary": null
 }

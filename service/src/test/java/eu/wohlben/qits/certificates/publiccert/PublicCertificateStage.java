@@ -10,7 +10,7 @@ import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.stream.Stream;
 
-/** Puts the public certificate's volume, edge volume, database and memory back to empty. */
+/** Puts the public certificate's store, the edges' old volume, database and memory back to empty. */
 @ApplicationScoped
 public class PublicCertificateStage {
 
@@ -44,18 +44,29 @@ public class PublicCertificateStage {
     orders.reset();
   }
 
-  /** Serves {@code pair} as if the edges' certificate had just been imported. */
+  /**
+   * Serves {@code pair} as if this service had just ordered it: written into the served store as
+   * it is (an invalid pair too), then read again.
+   */
   public PublicCertificate serve(eu.wohlben.qits.certificates.support.PublicPems.Pair pair) {
-    eu.wohlben.qits.certificates.support.PublicPems.writeCurrent(importDir(), pair);
-    try {
-      importer().importOnce();
-    } catch (Exception e) {
-      throw new IllegalStateException(e);
-    }
+    install(pair.chainPem(), pair.keyPem());
+    certificates.reload(PublicSerials.Source.IMPORTED);
     return certificates.current().orElseThrow();
   }
 
-  @Inject EdgeImport importer;
+  /** As an order installs it; a pair the store refuses is written as it is, to be refused on read. */
+  private void install(String chain, String key) {
+    try {
+      new eu.wohlben.qits.certificates.acme.PemCertificateStore(certificates.servedStore())
+          .install(
+              org.shredzone.acme4j.util.KeyPairUtils.readKeyPair(new java.io.StringReader(key)),
+              chain);
+    } catch (Exception refused) {
+      eu.wohlben.qits.certificates.support.PublicPems.writeCurrent(
+          certificates.servedStore(),
+          new eu.wohlben.qits.certificates.support.PublicPems.Pair(chain, key, null, null));
+    }
+  }
 
   /**
    * Serves the committed fixture ({@code fixtures/public-certificate/}): the same bytes, and so the
@@ -63,23 +74,20 @@ public class PublicCertificateStage {
    */
   public PublicCertificate serveFixture() {
     try {
-      Path current = importDir().resolve("current");
-      java.nio.file.Files.createDirectories(current);
-      for (String[] file : new String[][] {{"chain.pem", "lets-encrypt.crt"}, {"key.pem", "lets-encrypt.key"}}) {
+      String[] read = new String[2];
+      int i = 0;
+      for (String file : new String[] {"chain.pem", "key.pem"}) {
         try (var in =
-            PublicCertificateStage.class.getResourceAsStream("/fixtures/public-certificate/" + file[0])) {
-          java.nio.file.Files.write(current.resolve(file[1]), in.readAllBytes());
+            PublicCertificateStage.class.getResourceAsStream("/fixtures/public-certificate/" + file)) {
+          read[i++] = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.US_ASCII);
         }
       }
-      importer.importOnce();
+      install(read[0], read[1]);
     } catch (Exception e) {
       throw new IllegalStateException(e);
     }
+    certificates.reload(PublicSerials.Source.IMPORTED);
     return certificates.current().orElseThrow();
-  }
-
-  private EdgeImport importer() {
-    return importer;
   }
 
   static void delete(Path dir) {

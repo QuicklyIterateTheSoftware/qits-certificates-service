@@ -28,8 +28,8 @@ import org.shredzone.acme4j.util.KeyPairUtils;
 
 /**
  * Cutover C2 (qits-3257): the switch to writer mode with the imported Let's Encrypt certificate
- * already held orders nothing; an order comes only inside the renewal window. A2 says writer, and
- * the edges' copy of this writer's own certificate on the volume is expected, not a second writer.
+ * already held orders nothing; an order comes only inside the renewal window. A2 says writer. The
+ * renewal decision is unchanged by the removal of follower mode (qits-3257 cleanup).
  */
 @QuarkusTest
 @TestProfile(WriterProfile.class)
@@ -42,8 +42,6 @@ class WriterCutoverTest {
   @Inject PublicCertificateManager manager;
 
   @Inject StubAcmeOrders orders;
-
-  @Inject EdgeImport importer;
 
   @Inject TestClock clock;
 
@@ -107,37 +105,5 @@ class WriterCutoverTest {
     assertEquals(200, status.statusCode(), status.asString());
     assertEquals("writer", status.jsonPath().getString("mode"));
     assertFalse(status.jsonPath().getBoolean("staging"));
-  }
-
-  @Test
-  void theEdgesCopyOfThisWritersCertificateIsExpectedAndAnotherIsASecondWriter() throws Exception {
-    PublicCertificate held = imported(76);
-    Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
-    PublicPems.writeCurrent(
-        stage.importDir(),
-        PublicPems.make(held.names(), now.minus(60, ChronoUnit.DAYS), now.plus(30, ChronoUnit.DAYS), false));
-    assertFalse(importer.watchOnce(), "the first look");
-
-    // The writer renews; the edge copies the new certificate onto the volume.
-    clock.set(held.notAfter().minus(10, ChronoUnit.DAYS));
-    assertEquals(PublicCertificateManager.Outcome.ORDERED, manager.reconcileSafely());
-    PublicCertificate renewed = certificates.trusted().orElseThrow();
-    java.nio.file.Path served = certificates.servedStore().resolve("current");
-    PublicPems.writeCurrent(
-        stage.importDir(),
-        new PublicPems.Pair(
-            java.nio.file.Files.readString(served.resolve("lets-encrypt.crt")),
-            java.nio.file.Files.readString(served.resolve("lets-encrypt.key")),
-            renewed.serial(),
-            renewed.chain()[0]));
-    assertFalse(importer.watchOnce(), "this writer's own certificate coming back");
-    assertFalse(importer.watchOnce(), "unchanged");
-    assertEquals(renewed.serial(), certificates.current().orElseThrow().serial(), "no import");
-
-    PublicPems.writeCurrent(
-        stage.importDir(),
-        PublicPems.make(held.names(), now.minus(1, ChronoUnit.DAYS), now.plus(89, ChronoUnit.DAYS), false));
-    assertTrue(importer.watchOnce(), "a certificate this service does not serve");
-    assertEquals(renewed.serial(), certificates.current().orElseThrow().serial(), "no import");
   }
 }

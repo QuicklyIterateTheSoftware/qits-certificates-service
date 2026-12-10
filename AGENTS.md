@@ -26,7 +26,8 @@ them; never move them by hand.
   move (`AnchorsTest`, `LeavesTest`, `LeafPolicyTest`).
 - `acme/`: the public certificate's ACME order, `CertificateNames` and `PemCertificateStore`,
   moved from qits-edge (qits-3257). Plain JUnit, no Quarkus.
-- `service/publiccert`: the public certificate (follower import, staging proof, writer, project
+- `service/publiccert`: the public certificate (the only writer, the one-release adoption from the
+  edges' old volume, project
   projection, lease, serials, and the temporary platform-CA certificate served until a Let's
   Encrypt one is held). The renewal decision reads `PublicCertificates.trusted()`, never
   `current()`, which can be the temporary one. `AcmeOrders` is the seam to Let's Encrypt; the suite replaces it

@@ -82,7 +82,7 @@ public final class PublicCertificateWire {
    * A2: the public certificate's status, without the key. Every field but {@code mode} and {@code
    * holders} is null while no certificate is held.
    *
-   * @param mode {@code follower} or {@code writer}
+   * @param mode always {@code writer} (follower mode is gone; the field stays for its readers)
    * @param temporary whether the certificate served is the temporary platform-CA one (added)
    */
   public record PublicCertificateStatusDto(

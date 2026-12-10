@@ -110,7 +110,7 @@ class PublicCertificateResourceTest {
     Response status = given().header("Authorization", service("qits-ci")).get(A2);
     assertEquals(200, status.statusCode(), status.asString());
     assertFalse(status.asString().contains("PRIVATE KEY"));
-    assertEquals("follower", status.jsonPath().getString("mode"));
+    assertEquals("writer", status.jsonPath().getString("mode"));
     assertEquals(held.serial(), status.jsonPath().getString("serial"));
     assertEquals(
         List.of("application:qits-edge", "application:qits-mirror"),

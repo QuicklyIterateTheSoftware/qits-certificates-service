@@ -115,11 +115,12 @@ class NativeConfigResolutionTest {
   }
 
   /**
-   * qits-3257: follower mode and the temporary certificate are the defaults in the binary too. No
-   * line in application.properties sets either, so the mappings' defaults apply.
+   * qits-3257 cleanup: no line in application.properties sets the ACME mode, so the native image
+   * takes it from the deployer's setting alone, and without it the start is refused. The temporary
+   * certificate keeps its defaults.
    */
   @Test
-  void followerModeAndTheTemporaryCertificateAreTheDefaultsInTheNativeImage() throws Exception {
+  void theModeComesOnlyFromTheDeployerAndTheTemporaryCertificateKeepsItsDefaults() throws Exception {
     Map<String, String> values = runtimeValues();
     for (String key :
         List.of(
@@ -130,10 +131,12 @@ class NativeConfigResolutionTest {
             "qits.certificates.temporary.at-start")) {
       assertTrue(!values.containsKey(key), key + " is set in application.properties");
     }
-    SmallRyeConfig config = nativeConfig(values, DEPLOYER, true);
+    Map<String, String> environment = new HashMap<>(DEPLOYER);
+    environment.put("QITS_CERTIFICATES_ACME_MODE", "production");
+    SmallRyeConfig config = nativeConfig(values, environment, true);
     AcmeSettings acme = config.getConfigMapping(AcmeSettings.class);
-    assertEquals(false, acme.writer());
-    assertEquals(AcmeSettings.Mode.STAGING, acme.mode());
+    assertEquals(AcmeSettings.Mode.PRODUCTION, acme.mode());
+    assertEquals(java.util.Optional.empty(), acme.writer());
     assertEquals(java.util.Optional.of(Path.of("/work/edge-letsencrypt")), acme.importDir());
     assertEquals(
         "http://dev-qits-egress:8081/hetzner/v1/", acme.hetznerApiUrl(), "the egress path");
@@ -143,18 +146,37 @@ class NativeConfigResolutionTest {
     assertEquals(java.time.Duration.ofDays(14), temporary.validity());
   }
 
-  /** qits-3257 C2: the writer is switched by the deployer's settings, above Runtime Values. */
+  /** Without QITS_CERTIFICATES_ACME_MODE the configuration refuses the start, naming the key. */
   @Test
-  void theWriterSettingsTakeEffectInTheNativeImage() throws Exception {
+  void withoutTheModeTheStartIsRefused() throws Exception {
+    Exception refused =
+        org.junit.jupiter.api.Assertions.assertThrows(
+            Exception.class, () -> nativeConfig(runtimeValues(), DEPLOYER, true));
+    String message = String.valueOf(refused.getMessage());
+    assertTrue(message.contains("qits.certificates.acme.mode"), message);
+  }
+
+  /** The live settings (writer=true, production) still resolve; writer=false is refused at start. */
+  @Test
+  void theLiveSettingsTakeEffectInTheNativeImage() throws Exception {
     Map<String, String> environment = new HashMap<>(DEPLOYER);
     environment.put("QITS_CERTIFICATES_ACME_WRITER", "true");
     environment.put("QITS_CERTIFICATES_ACME_MODE", "production");
     environment.put("QITS_CERTIFICATES_TEMPORARY_ENABLED", "false");
     SmallRyeConfig config = nativeConfig(runtimeValues(), environment, true);
     AcmeSettings acme = config.getConfigMapping(AcmeSettings.class);
-    assertEquals(true, acme.writer());
+    assertEquals(java.util.Optional.of(true), acme.writer());
     assertEquals(AcmeSettings.Mode.PRODUCTION, acme.mode());
     assertEquals(false, config.getConfigMapping(TemporarySettings.class).enabled());
+
+    environment.put("QITS_CERTIFICATES_ACME_WRITER", "false");
+    AcmeSettings follower =
+        nativeConfig(runtimeValues(), environment, true).getConfigMapping(AcmeSettings.class);
+    IllegalStateException refused =
+        org.junit.jupiter.api.Assertions.assertThrows(
+            IllegalStateException.class,
+            () -> eu.wohlben.qits.certificates.publiccert.AcmeStartCheck.check(follower));
+    assertTrue(refused.getMessage().contains("follower mode, which is gone"), refused.getMessage());
   }
 
   private static SmallRyeConfig nativeConfig(

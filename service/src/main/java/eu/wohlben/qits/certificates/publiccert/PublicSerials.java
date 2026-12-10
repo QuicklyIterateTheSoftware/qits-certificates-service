@@ -27,7 +27,7 @@ public class PublicSerials {
   public enum Source {
     /** Made by this service: an ACME order, or the temporary certificate it signs itself. */
     ORDERED,
-    /** Imported from the edges' volume in follower mode. */
+    /** Taken from the edges' volume (follower mode before qits-3257's cleanup, then adoption). */
     IMPORTED
   }
 

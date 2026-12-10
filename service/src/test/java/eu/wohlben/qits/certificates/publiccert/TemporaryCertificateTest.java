@@ -52,7 +52,7 @@ class TemporaryCertificateTest {
 
   @Inject PublicCertificateManager manager;
 
-  @Inject EdgeImport importer;
+  @Inject EdgeVolumeAdoption adoption;
 
   @Inject PublicSerials serials;
 
@@ -140,7 +140,7 @@ class TemporaryCertificateTest {
             .get(A1 + "/status");
     assertEquals(200, status.statusCode(), status.asString());
     assertTrue(status.jsonPath().getBoolean("temporary"));
-    assertEquals("follower", status.jsonPath().getString("mode"));
+    assertEquals("writer", status.jsonPath().getString("mode"));
   }
 
   @Test
@@ -219,17 +219,18 @@ class TemporaryCertificateTest {
     PublicCertificate temp = temporary.ensure().orElseThrow();
     assertTrue(temp.temporary());
     assertEquals(
-        "it is signed by the platform CA, not by Let's Encrypt", EdgeImport.notImportable(temp));
+        "it is signed by the platform CA, not by Let's Encrypt",
+        EdgeVolumeAdoption.notAdoptable(temp));
 
     PublicPems.Pair placeholder = PublicPems.selfSigned(List.of("wohlben.eu", "*.wohlben.eu"));
     PublicPems.writeCurrent(stage.importDir(), placeholder);
-    assertFalse(importer.importOnce());
+    assertTrue(adoption.adopt().certificate().isEmpty());
     assertEquals(temp.serial(), certificates.current().orElseThrow().serial());
     assertTrue(certificates.trusted().isEmpty());
   }
 
   @Test
-  void atStartupTheEdgesCertificateIsImportedFirstAndNoTemporaryOneIsMade() {
+  void anAdoptedCertificateIsServedAndTheStartMakesNoTemporaryOne() throws Exception {
     Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
     PublicPems.Pair real =
         PublicPems.make(
@@ -239,6 +240,7 @@ class TemporaryCertificateTest {
             false);
     PublicPems.writeCurrent(stage.importDir(), real);
 
+    adoption.adopt();
     temporary.firstStart();
 
     assertEquals(real.serial(), certificates.current().orElseThrow().serial());

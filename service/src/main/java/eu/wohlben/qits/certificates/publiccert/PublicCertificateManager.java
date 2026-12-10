@@ -23,17 +23,12 @@ import org.jboss.logging.Logger;
  * Reconciles the public certificate (ported from qits-edge's {@code EdgeCertificateManager}).
  * Runs one debounce after startup, every 12 hours, and one debounce after a project is created.
  *
- * <p><b>Follower mode</b> (the default): it orders nothing in production. It logs whether a writer
- * would order ({@code would order: yes|no}) against the served certificate, and runs the staging
- * proof: when the staging store does not carry the desired names, one order from the STAGING
- * directory into {@code <public-dir>/staging}, never served.
- *
- * <p><b>Writer mode</b> (cutover C2): it orders from {@link AcmeSettings#mode()} when the served
+ * <p>It orders from {@link AcmeSettings#mode()} when the served
  * certificate is missing, lacks a desired name, expires within {@link AcmeSettings#renewBefore()},
  * or is a staging certificate while the mode is production. Every order holds the database lease
  * and reads the decision again under it.
  *
- * <p>Both modes decide on the TRUSTED certificate only ({@link PublicCertificates#trusted()}): the
+ * <p>It decides on the TRUSTED certificate only ({@link PublicCertificates#trusted()}): the
  * temporary platform-CA certificate never counts as current, so a writer orders while only that one
  * is served.
  */
@@ -77,7 +72,6 @@ public class PublicCertificateManager {
     BUSY,
     CURRENT,
     ORDERED,
-    WOULD_ORDER,
     FAILED
   }
 
@@ -139,7 +133,7 @@ public class PublicCertificateManager {
       if (certificates.trusted().isEmpty() && certificates.temporary().isPresent()) {
         temporary.ensureSafely();
       }
-      return settings.writer() ? writer() : follower();
+      return writer();
     } catch (Exception failure) {
       LOG.error("the public certificate reconcile failed; the served certificate stays", failure);
       return Outcome.FAILED;
@@ -187,43 +181,6 @@ public class PublicCertificateManager {
           derived.names().size(), CertificateNames.MAX_SANS);
     }
     return derived.names();
-  }
-
-  private Outcome follower() throws Exception {
-    Set<String> desired = desiredNames();
-    Optional<String> reason =
-        dueReason(certificates.trusted(), desired, AcmeSettings.Mode.PRODUCTION);
-    LOG.infof(
-        "follower mode: would order: %s%s",
-        reason.isPresent() ? "yes" : "no",
-        reason.map(r -> " (" + r + ")").orElse(" (the served certificate carries all "
-            + desired.size() + " names)"));
-    if (!settings.stagingProof()) {
-      return reason.isPresent() ? Outcome.WOULD_ORDER : Outcome.CURRENT;
-    }
-    Path staging = certificates.store(AcmeSettings.Mode.STAGING);
-    Optional<String> proofDue =
-        dueReason(PublicCertificate.current(staging), desired, AcmeSettings.Mode.STAGING);
-    if (proofDue.isEmpty()) {
-      LOG.debug("the staging proof carries the desired names");
-      return reason.isPresent() ? Outcome.WOULD_ORDER : Outcome.CURRENT;
-    }
-    boolean ordered =
-        orderOnce(
-            () -> dueReason(PublicCertificate.current(staging), desired, AcmeSettings.Mode.STAGING)
-                .isPresent(),
-            () -> {
-              orders.order(
-                  AcmeSettings.Mode.STAGING,
-                  desired,
-                  staging,
-                  certificates.account(AcmeSettings.Mode.STAGING));
-              LOG.infof(
-                  "staging proof: installed a staging certificate for %d names in %s, ordered"
-                      + " because: %s. It is never served.",
-                  desired.size(), staging, proofDue.get());
-            });
-    return ordered ? Outcome.ORDERED : (reason.isPresent() ? Outcome.WOULD_ORDER : Outcome.CURRENT);
   }
 
   private Outcome writer() throws Exception {

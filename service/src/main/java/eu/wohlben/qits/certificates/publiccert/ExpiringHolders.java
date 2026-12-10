@@ -74,8 +74,8 @@ public class ExpiringHolders {
           current.notAfter());
     } else if (!now.isBefore(current.notAfter().minus(WARNING))) {
       LOG.errorf(
-          "The public certificate %s expires at %s and no newer serial exists. Check the edges'"
-              + " renewal (follower mode) or this service's orders (writer mode).",
+          "The public certificate %s expires at %s and no newer serial exists. Check this"
+              + " service's orders.",
           current.serial(),
           current.notAfter());
     }

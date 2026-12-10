@@ -10,11 +10,9 @@ import java.util.Optional;
 /**
  * The public certificate's settings (qits-3257), under {@code qits.certificates.acme}.
  *
- * <p><b>Two modes.</b> {@link #writer()} false is FOLLOWER mode, the default: the service imports
- * the certificate and account key the edges hold ({@link #importDir()}), serves exactly that, and
- * orders nothing in production. Its only order is the staging proof ({@link #stagingProof()}).
- * {@link #writer()} true is WRITER mode (cutover C2): it orders from the {@link #mode()} directory
- * and stops importing.
+ * <p>This service is the only writer of the public certificate: it orders from the {@link #mode()}
+ * directory and keeps the certificate and the ACME account key in its own store ({@link
+ * #publicDir()}). There is no follower mode any more (qits-3261 cleanup).
  */
 @ConfigMapping(prefix = "qits.certificates.acme")
 public interface AcmeSettings {
@@ -26,24 +24,19 @@ public interface AcmeSettings {
     PRODUCTION
   }
 
-  /** False: follower mode. Only cutover C2 sets this to true. */
-  @WithDefault("false")
-  boolean writer();
+  /**
+   * The setting from before the cleanup ({@code QITS_CERTIFICATES_ACME_WRITER}). {@code true} or
+   * unset: nothing changes. {@code false} asked for follower mode, which is gone, so the start is
+   * refused ({@link AcmeStartCheck}) rather than ordering anyway.
+   */
+  Optional<Boolean> writer();
 
   /**
-   * The directory a writer orders from. STAGING by default, so turning {@link #writer()} on alone
-   * still never calls production; C2 sets both.
+   * The directory this service orders from ({@code QITS_CERTIFICATES_ACME_MODE}: {@code off},
+   * {@code staging} or {@code production}). No default: without it the start is refused, so a
+   * missing setting never turns into "no certificate" or into the wrong directory.
    */
-  @WithDefault("staging")
   Mode mode();
-
-  /**
-   * In follower mode: order once from the STAGING directory when the desired names change, into
-   * {@code <public-dir>/staging}. That certificate is never served. It proves the egress route,
-   * the TXT writes, propagation and the order before the writer moves here.
-   */
-  @WithDefault("true")
-  boolean stagingProof();
 
   /** Run the first reconcile one debounce after startup. Off in the suite. */
   @WithDefault("true")
@@ -89,8 +82,10 @@ public interface AcmeSettings {
   Path publicDir();
 
   /**
-   * The edges' certificate volume, read-only, in follower mode: {@code current/lets-encrypt.{crt,key}}
-   * and {@code acme/production/account.key}. Absent: nothing is imported.
+   * The edges' old certificate volume, read-only ({@code current/lets-encrypt.{crt,key}} and
+   * {@code acme/production/account.key}). Read once at each start, only to adopt what the own
+   * store lacks ({@link EdgeVolumeAdoption}). TEMPORARY: removed with the mount in the next
+   * release. Absent, or not a directory: nothing is read.
    */
   Optional<Path> importDir();
 

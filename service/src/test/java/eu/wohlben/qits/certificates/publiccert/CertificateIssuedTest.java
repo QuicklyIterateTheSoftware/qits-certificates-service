@@ -29,7 +29,7 @@ class CertificateIssuedTest {
 
   @Inject IssuedAnnouncer announcer;
 
-  @Inject EdgeImport importer;
+  @Inject PublicCertificates certificates;
 
   @BeforeEach
   void empty() {
@@ -59,7 +59,7 @@ class CertificateIssuedTest {
     assertTrue(serials.find(first.serial()).orElseThrow().announced());
     assertFalse(CanonicalJson.payload(issued).contains("PRIVATE KEY"));
 
-    importer.importOnce();
+    certificates.reload(PublicSerials.Source.IMPORTED);
     assertEquals(1, bus.published(CertificateIssued.class).size(), "the same serial again");
 
     PublicCertificate second =
