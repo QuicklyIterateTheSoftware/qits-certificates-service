@@ -41,6 +41,9 @@ public class PublicCertificates {
 
   @Inject SeedExport export;
 
+  /** The 443 listener's certificate, which takes each one served here (qits-3258). */
+  @Inject OwnPublicCertificate own;
+
   private volatile PublicCertificate trusted;
 
   private volatile PublicCertificate temporary;
@@ -139,6 +142,7 @@ public class PublicCertificates {
       tellTemporaryHolders();
     }
     export.export(current());
+    own.offer(current());
     return trusted();
   }
 
@@ -152,6 +156,7 @@ public class PublicCertificates {
   public synchronized Optional<PublicCertificate> reloadTemporary() {
     Optional<PublicCertificate> held = readTemporary();
     export.export(current());
+    own.offer(current());
     return held;
   }
 

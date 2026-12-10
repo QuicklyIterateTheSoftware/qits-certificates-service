@@ -67,8 +67,10 @@ update_order: stop-first
 # gate holds on 8080, 8443 and 443 (health and GET /certificates/api/anchors open), CORS for pages
 # under the domain, and 421 on 443 only. 8443 keeps its own certificate and its callers.
 #
-# certificate_reload: restart, because a swarm secret never changes inside a running task: the
-# deployer redeploys the service (stop-first, as above) with each new certificate.
+# certificate_reload: memory (qits-3258): the service starts from the deployer's files, then its
+# 443 listener takes each certificate this service itself serves (publiccert/OwnPublicCertificate),
+# from the next handshake on, with no fetch from itself. A temporary (platform CA) certificate never
+# replaces one that is not. Back to a redeploy per certificate: set `restart` and release.
 #
 # No `ingress: direct`: the edges keep the name and proxy to 8080 with a bearer. That cutover is a
 # later release. Revert: delete these lines, or set QITS_INGRESS_TLS_ENABLED=false
@@ -78,4 +80,4 @@ tls: wildcard
 # network, through the WireGuard gateway or from the overlay. The edges no longer serve the name.
 # Back to the edge: remove this line and release.
 ingress: direct
-certificate_reload: restart
+certificate_reload: memory

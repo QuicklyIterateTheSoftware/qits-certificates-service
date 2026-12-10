@@ -5,11 +5,13 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import eu.wohlben.qits.certificates.api.Roles;
+import eu.wohlben.qits.certificates.publiccert.EdgeImport;
 import eu.wohlben.qits.certificates.publiccert.PublicCertificate;
 import eu.wohlben.qits.certificates.publiccert.PublicCertificateStage;
 import eu.wohlben.qits.certificates.support.Ca;
 import eu.wohlben.qits.certificates.support.ContractCallers;
 import eu.wohlben.qits.certificates.support.KeyListener;
+import eu.wohlben.qits.certificates.publiccert.TemporaryCertificate;
 import eu.wohlben.qits.certificates.support.PublicPems;
 import eu.wohlben.qits.ingress.tls.WildcardListener;
 import eu.wohlben.qits.servicemock.idp.MockIdp;
@@ -24,6 +26,7 @@ import io.vertx.core.http.RequestOptions;
 import io.vertx.core.json.JsonObject;
 import io.vertx.core.net.SocketAddress;
 import jakarta.inject.Inject;
+import java.math.BigInteger;
 import java.net.URL;
 import java.security.cert.X509Certificate;
 import java.time.Instant;
@@ -61,6 +64,10 @@ class DirectIngressTest {
   @Inject PublicCertificateStage stage;
 
   @Inject Ca ca;
+
+  @Inject EdgeImport importer;
+
+  @Inject TemporaryCertificate temporary;
 
   @TestHTTPResource("/")
   URL plain;
@@ -160,10 +167,9 @@ class DirectIngressTest {
     assertTrue(wildcard.port() > 0, "the separate listener is up");
     X509Certificate own = onKeyListener(DirectIngressProfile.ALIAS, ANCHORS, null).served();
     X509Certificate platform = onWildcard(DirectIngressProfile.HOST, ANCHORS, null).served();
-    assertTrue(platform.getSubjectX500Principal().getName().contains("*.qits.example.test"));
-    assertTrue(
-        !own.getSubjectX500Principal().getName().contains("*.qits.example.test"),
-        own.getSubjectX500Principal().getName());
+    // The platform certificate: the deployer's files, or one taken since (qits-3258).
+    assertTrue(dnsNames(platform).contains("*.qits.example.test"), dnsNames(platform).toString());
+    assertTrue(!dnsNames(own).contains("*.qits.example.test"), dnsNames(own).toString());
     assertNotEquals(own.getSerialNumber(), platform.getSerialNumber());
   }
 
@@ -220,5 +226,87 @@ class DirectIngressTest {
     assertEquals(421, onWildcard("ci.qits.example.test", ANCHORS, null).status());
     assertEquals(421, onWildcard(DirectIngressProfile.ALIAS, ANCHORS, null).status());
     assertEquals(200, onKeyListener("ci.qits.example.test", ANCHORS, null).status());
+  }
+
+  // --- the 443 certificate in memory (qits-3258) ---------------------------------------------------
+
+  private static PublicPems.Pair pair(List<String> names, int days) {
+    Instant now = Instant.now();
+    return PublicPems.make(names, now.minus(1, ChronoUnit.DAYS), now.plus(days, ChronoUnit.DAYS), false);
+  }
+
+  private BigInteger servedOn443() throws Exception {
+    return onWildcard(DirectIngressProfile.HOST, ANCHORS, null).served().getSerialNumber();
+  }
+
+  private void await443(String serialHex) throws Exception {
+    BigInteger wanted = new BigInteger(serialHex, 16);
+    long deadline = System.currentTimeMillis() + 15_000;
+    while (!wanted.equals(servedOn443()) && System.currentTimeMillis() < deadline) {
+      Thread.sleep(100);
+    }
+    assertEquals(wanted, servedOn443(), "a new handshake on 443");
+  }
+
+  /** A pause long enough for a swap that should not happen to have happened. */
+  private void settle() throws InterruptedException {
+    Thread.sleep(1500);
+  }
+
+  @Test
+  void eachCertificateThisServiceServesIsTakenOn443WithoutARestart() throws Exception {
+    // A new one: served on 443 from the next handshake on, no restart and no fetch from itself.
+    PublicCertificate first = stage.serve(pair(NAMES, 60));
+    await443(first.serial());
+
+    // An invalid pair (the key is not the certificate's) is refused; the held one stays served.
+    PublicPems.Pair good = pair(NAMES, 70);
+    PublicPems.Pair broken =
+        new PublicPems.Pair(good.chainPem(), pair(NAMES, 70).keyPem(), good.serial(), good.leaf());
+    PublicPems.writeCurrent(stage.importDir(), broken);
+    try {
+      importer.importOnce();
+    } catch (Exception refused) {
+      // The import says so; what matters is what 443 serves.
+    }
+    settle();
+    assertEquals(new BigInteger(first.serial(), 16), servedOn443(), "the invalid pair is not served");
+
+    // One that does not cover the served name is not taken either.
+    try {
+      stage.serve(pair(List.of("other.example.test"), 80));
+    } catch (IllegalStateException refusedByTheImport) {
+      // The import may refuse it already; either way 443 must not serve it.
+    }
+    settle();
+    assertEquals(new BigInteger(first.serial(), 16), servedOn443(), "a certificate for other names");
+
+    // The next valid one is.
+    PublicCertificate second = stage.serve(pair(NAMES, 90));
+    await443(second.serial());
+  }
+
+  @Test
+  void theTemporaryCertificateNeverReplacesOneThatIsNotTemporary() throws Exception {
+    // As at a cold boot: 443 serves a certificate that is not temporary (the deployer's files or
+    // the edges' Let's Encrypt one), and this service holds no trusted one and makes a temporary.
+    BigInteger before = servedOn443();
+    temporary.ensure();
+    settle();
+    assertEquals(before, servedOn443());
+  }
+
+  private static List<String> dnsNames(X509Certificate certificate) {
+    try {
+      var names = certificate.getSubjectAlternativeNames();
+      return names == null
+          ? List.of()
+          : names.stream()
+              .filter(entry -> Integer.valueOf(2).equals(entry.get(0)))
+              .map(entry -> entry.get(1).toString())
+              .toList();
+    } catch (Exception e) {
+      throw new IllegalStateException(e);
+    }
   }
 }
