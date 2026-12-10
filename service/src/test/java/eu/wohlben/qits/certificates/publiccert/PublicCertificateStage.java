@@ -10,7 +10,7 @@ import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.stream.Stream;
 
-/** Puts the public certificate's store, the edges' old volume, database and memory back to empty. */
+/** Puts the public certificate's store, database and memory back to empty. */
 @ApplicationScoped
 public class PublicCertificateStage {
 
@@ -26,17 +26,12 @@ public class PublicCertificateStage {
 
   @Inject Holders holders;
 
-  public Path importDir() {
-    return settings.importDir().orElseThrow();
-  }
-
   public Path publicDir() {
     return settings.publicDir();
   }
 
   public void empty() {
     delete(settings.publicDir());
-    delete(importDir());
     projects.clear();
     serials.clear();
     holders.clear();

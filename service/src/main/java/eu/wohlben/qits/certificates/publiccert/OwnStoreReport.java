@@ -15,7 +15,8 @@ import org.jboss.logging.Logger;
 /**
  * Says at each start what the own store holds: the ACME account key of the mode this service
  * orders from (by its public key's SHA-256, never the key) and the Let's Encrypt certificate
- * served. This is the line to check before the edges' old volume is unmounted (qits-3257).
+ * served (qits-3257). A missing key is logged at ERROR and does not stop the start: the service
+ * still serves, and the next order registers a new account.
  */
 @ApplicationScoped
 public class OwnStoreReport {
@@ -26,7 +27,7 @@ public class OwnStoreReport {
 
   @Inject PublicCertificates certificates;
 
-  /** After {@link EdgeVolumeAdoption} (11). */
+  /** After {@link PublicCertificates} read its store (10). */
   void start(@Observes @Priority(12) StartupEvent ignored) {
     report();
   }
@@ -63,7 +64,7 @@ public class OwnStoreReport {
             + key
             + "; the next order registers a new account. The store "
             + certificate;
-    LOG.warn(line);
+    LOG.error(line);
     return line;
   }
 

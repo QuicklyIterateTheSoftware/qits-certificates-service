@@ -58,8 +58,7 @@ public class TemporaryCertificate {
   @Inject eu.wohlben.qits.certificates.control.Entropy entropy;
 
   /**
-   * After AnchorRotation's first anchor (default priority), the own 8443 leaf and {@link
-   * EdgeVolumeAdoption}, so an adopted certificate is never preceded by a temporary one.
+   * After AnchorRotation's first anchor (default priority) and the own 8443 leaf.
    */
   void start(
       @Observes @Priority(jakarta.interceptor.Interceptor.Priority.APPLICATION + 700)

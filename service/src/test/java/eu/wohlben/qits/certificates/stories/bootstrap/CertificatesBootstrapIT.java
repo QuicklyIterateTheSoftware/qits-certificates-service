@@ -84,7 +84,6 @@ public class CertificatesBootstrapIT {
         overrides.put("qits.certificates.ca-dir", ca.toString());
         // The public certificate (qits-3257): its own directories, no reconcile behind a story.
         overrides.put("qits.certificates.acme.public-dir", ca.resolve("public").toString());
-        overrides.put("qits.certificates.acme.import-dir", ca.resolve("edge").toString());
         overrides.put("qits.certificates.acme.reconcile-at-start", "false");
         // No default, so the packaged start needs it (qits-3257); a -D argument, by property name.
         overrides.put("qits.certificates.acme.mode", "production");

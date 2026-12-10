@@ -137,7 +137,6 @@ class NativeConfigResolutionTest {
     AcmeSettings acme = config.getConfigMapping(AcmeSettings.class);
     assertEquals(AcmeSettings.Mode.PRODUCTION, acme.mode());
     assertEquals(java.util.Optional.empty(), acme.writer());
-    assertEquals(java.util.Optional.of(Path.of("/work/edge-letsencrypt")), acme.importDir());
     assertEquals(
         "http://dev-qits-egress:8081/hetzner/v1/", acme.hetznerApiUrl(), "the egress path");
     TemporarySettings temporary = config.getConfigMapping(TemporarySettings.class);

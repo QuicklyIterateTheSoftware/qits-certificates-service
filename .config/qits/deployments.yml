@@ -45,12 +45,9 @@ memory: 256m
 
 # THE CA'S ONLY STORE: the anchors' certificates, keys and states, on the private volume
 # `qits-certificates-ca`, mounted at /work/ca (docker/Dockerfile creates it, uid 1001, mode 0700).
-#
-# THE EDGES' OLD CERTIFICATE VOLUME, READ-ONLY, FOR ONE MORE RELEASE (qits-3257 cleanup): follower
-# mode is gone; at start the service takes from it only what /work/ca/public lacks (the production
-# ACME account key, the Let's Encrypt certificate) and logs "own store: the production ACME account
-# key is present". The next release drops this mount.
-volumes: private:ca:/work/ca, shared:qits-edge-letsencrypt:/work/edge-letsencrypt:ro
+# The public certificate and the ACME account key live here too, under /work/ca/public: this
+# service is their only writer (qits-3257). No other volume is mounted.
+volumes: private:ca:/work/ca
 
 # The volume has ONE writer: the old container stops before the new one starts. Replicas stay at
 # the default of 1.
@@ -59,10 +56,9 @@ update_order: stop-first
 # DIRECT INGRESS, ADOPTION (qits-3260, feature qits-3286). The deployer hands this service the
 # platform certificate as two swarm secrets, /run/secrets/qits-tls.crt and .key, named in
 # QITS_TLS_CERT_FILE and QITS_TLS_KEY_FILE, and the served name in QITS_SERVED_HOSTS. It asks THIS
-# service for the pair (8443, the key listener). When this service cannot answer, at a cold boot
-# or while it restarts, the deployer takes the edge's certificate from the volume
-# qits-edge-letsencrypt, mounted read-only at /run/qits/tls, and points the two variables there.
-# So this service deploys with tls: wildcard while it is itself down.
+# service for the pair (8443, the key listener). When this service cannot answer, at its own
+# stop-first restart, the deployer reuses the swarm secrets of the serial it holds; on a cold boot
+# with no certificate yet it deploys without the TLS variables (qits-3261).
 #
 # With the pair handed over: a second TLS listener on 443 serves the platform certificate, the
 # gate holds on 8080, 8443 and 443 (health and GET /certificates/api/anchors open), CORS for pages

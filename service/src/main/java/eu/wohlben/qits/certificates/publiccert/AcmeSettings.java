@@ -82,14 +82,6 @@ public interface AcmeSettings {
   Path publicDir();
 
   /**
-   * The edges' old certificate volume, read-only ({@code current/lets-encrypt.{crt,key}} and
-   * {@code acme/production/account.key}). Read once at each start, only to adopt what the own
-   * store lacks ({@link EdgeVolumeAdoption}). TEMPORARY: removed with the mount in the next
-   * release. Absent, or not a directory: nothing is read.
-   */
-  Optional<Path> importDir();
-
-  /**
    * Where to write the served certificate as {@code current/tls.{crt,key}} ({@link SeedExport}).
    * Set only by the bootstrap's seed stack, for its seed registry (qits-3273). Absent: nothing is
    * written.

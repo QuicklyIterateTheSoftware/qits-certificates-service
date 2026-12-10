@@ -52,7 +52,6 @@ class TemporaryCertificateTest {
 
   @Inject PublicCertificateManager manager;
 
-  @Inject EdgeVolumeAdoption adoption;
 
   @Inject PublicSerials serials;
 
@@ -215,22 +214,7 @@ class TemporaryCertificateTest {
   }
 
   @Test
-  void theEdgesPlaceholderAndAPlatformCaCertificateAreNeverImported() throws Exception {
-    PublicCertificate temp = temporary.ensure().orElseThrow();
-    assertTrue(temp.temporary());
-    assertEquals(
-        "it is signed by the platform CA, not by Let's Encrypt",
-        EdgeVolumeAdoption.notAdoptable(temp));
-
-    PublicPems.Pair placeholder = PublicPems.selfSigned(List.of("wohlben.eu", "*.wohlben.eu"));
-    PublicPems.writeCurrent(stage.importDir(), placeholder);
-    assertTrue(adoption.adopt().certificate().isEmpty());
-    assertEquals(temp.serial(), certificates.current().orElseThrow().serial());
-    assertTrue(certificates.trusted().isEmpty());
-  }
-
-  @Test
-  void anAdoptedCertificateIsServedAndTheStartMakesNoTemporaryOne() throws Exception {
+  void aCertificateInTheOwnStoreMeansTheStartMakesNoTemporaryOne() throws Exception {
     Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
     PublicPems.Pair real =
         PublicPems.make(
@@ -238,9 +222,7 @@ class TemporaryCertificateTest {
             now.minus(1, ChronoUnit.DAYS),
             now.plus(60, ChronoUnit.DAYS),
             false);
-    PublicPems.writeCurrent(stage.importDir(), real);
-
-    adoption.adopt();
+    stage.serve(real);
     temporary.firstStart();
 
     assertEquals(real.serial(), certificates.current().orElseThrow().serial());

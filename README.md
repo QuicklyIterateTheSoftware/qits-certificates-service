@@ -227,14 +227,9 @@ that holds only that one orders.
 - **The own store alone.** The certificate and the ACME account key live in `/work/ca/public` on the
   `qits-certificates-ca` volume. Each start logs what it holds, without key material
   (`OwnStoreReport`): `own store: the production ACME account key is present (public key sha256
-  <16 hex>) and the store serves certificate <serial> until <time>`, or a WARN `own store: NO
-  production ACME account key ...` (the next order then registers a new account).
-- **The edges' old volume, one release only** (`EdgeVolumeAdoption`, TEMPORARY). While
-  `qits-edge-letsencrypt` is still mounted at `/work/edge-letsencrypt`, each start takes from it
-  what the own store lacks: the production account key (only when the own store has none) and the
-  Let's Encrypt certificate (only when the own store holds none or one that ends earlier; never a
-  self-signed placeholder or a platform-CA certificate). Nothing in the own store is ever replaced,
-  and nothing is read after the start. The next release drops the mount and this class.
+  <16 hex>) and the store serves certificate <serial> until <time>`, or an ERROR `own store: NO
+  production ACME account key ...`, which does not stop the start (the next order then registers a
+  new account).
 
 ### The temporary certificate (owner direction 2026-12-07)
 
@@ -250,7 +245,7 @@ and a cold boot needs no edge to order first.
   Encrypt certificate. The renewal decision reads only the Let's Encrypt one.
 - **Made** when none is held, a desired name is missing, or it is past two thirds of its life
   (`qits.certificates.temporary.validity`, 14 days, so a new one every 9 to 10 days). Asked at
-  startup (after the first anchor and after the old volume's certificate was adopted, if any), every hour, on each reconcile while one
+  startup (after the first anchor), every hour, on each reconcile while one
   is in use, and by A1 when nothing is held. A1 answers 503 only when none can be made: no ACTIVE
   anchor, or no domain.
 - **The swap.** When a Let's Encrypt certificate arrives (an import or an order), it is served at
@@ -311,7 +306,6 @@ serial, once). `postgresql:eventstream` is the event bus's outbox and claims.
 |---|---|---|
 | `qits.certificates.acme.mode` | none: required | `off`, `staging`, `production`: what this service orders from |
 | `qits.certificates.acme.writer` | none | only `false` matters: it refuses the start |
-| `qits.certificates.acme.import-dir` | `/work/edge-letsencrypt` | the edges' old volume, adopted from at start; one release only |
 | `qits.certificates.acme.public-dir` | `/work/ca/public` | |
 | `qits.certificates.acme.additional-names` | none | `QITS_CERTIFICATES_ACME_ADDITIONAL_NAMES` |
 | `qits.certificates.acme.environments` | `${QITS_ENVIRONMENT:dev}` | |
@@ -416,12 +410,11 @@ without a credential: health (`/certificates/q/health/*`, the deployer's probe) 
 credential on the wire alias's 8080. No docker realm, no session paths. CORS is on for pages under
 the domain.
 
-**At its own deploy** the deployer asks this service for the pair. When it cannot answer (a cold
-boot, or the stop-first restart), the deployer mounts the edges' volume `qits-edge-letsencrypt` at
-`/run/qits/tls` and takes the pair from there, so the service deploys with `tls: wildcard` while it
-is down. `certificate_reload: restart`: a new certificate redeploys the service, stop-first, so a
-few seconds without the key listener; the deployer falls back to the volume for anything it
-deploys in them.
+**At its own deploy** the deployer asks this service for the pair. When it cannot answer (the
+stop-first restart), the deployer reuses the swarm secrets of the serial it holds; on a cold boot
+with no certificate yet it deploys without the TLS variables (qits-3261). `certificate_reload:
+memory`: a new certificate is taken on 443 from the next handshake on, with no restart
+(`OwnPublicCertificate`, qits-3258).
 
 **The cutover** (qits-3289) is `ingress: direct` beside `tls: wildcard`: qits-dns answers
 `certificates.qits.<domain>` with this service's VIP, and callers reach 443 there. Nothing changes

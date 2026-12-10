@@ -23,8 +23,8 @@ import org.junit.jupiter.api.Test;
 import org.shredzone.acme4j.util.KeyPairUtils;
 
 /**
- * qits-3257 cleanup: the service serves and renews from its own store alone. The edges' old volume
- * is read once at start, only for what the own store lacks, and never replaces anything in it.
+ * qits-3257 cleanup: with no old edge volume, the service serves and renews from its own store
+ * alone, and says at start what that store holds.
  */
 @QuarkusTest
 class OwnStoreTest {
@@ -34,8 +34,6 @@ class OwnStoreTest {
   @Inject PublicCertificates certificates;
 
   @Inject PublicCertificateManager manager;
-
-  @Inject EdgeVolumeAdoption adoption;
 
   @Inject OwnStoreReport report;
 
@@ -72,18 +70,11 @@ class OwnStoreTest {
     return certificates.account(AcmeSettings.Mode.PRODUCTION).resolve("account.key");
   }
 
-  private Path oldAccountKey() {
-    return stage.importDir().resolve("acme/production/account.key");
-  }
-
   @Test
   void withoutTheOldVolumeTheOwnStoreServesAndRenewsAlone() throws Exception {
     PublicCertificate own = stage.serve(pair(76));
     Files.createDirectories(ownAccountKey().getParent());
     Files.writeString(ownAccountKey(), accountKey());
-    assertFalse(Files.exists(stage.importDir()), "no old volume");
-
-    assertEquals(EdgeVolumeAdoption.Adopted.NOTHING, adoption.adopt());
     assertEquals(own.serial(), certificates.current().orElseThrow().serial());
     String line = report.report();
     assertTrue(line.startsWith("own store: the production ACME account key is present (public key sha256 "), line);
@@ -99,60 +90,11 @@ class OwnStoreTest {
   }
 
   @Test
-  void anEmptyOldVolumeChangesNothing() throws Exception {
+  void aMissingAccountKeyIsLoudButTheServiceStillServes() throws Exception {
     PublicCertificate own = stage.serve(pair(76));
-    Files.createDirectories(stage.importDir());
-    assertEquals(EdgeVolumeAdoption.Adopted.NOTHING, adoption.adopt());
-    assertEquals(own.serial(), certificates.current().orElseThrow().serial());
-  }
-
-  @Test
-  void theAccountKeyOnlyInTheOldVolumeIsTakenOnce() throws Exception {
-    String key = accountKey();
-    Files.createDirectories(oldAccountKey().getParent());
-    Files.writeString(oldAccountKey(), key);
     assertFalse(Files.exists(ownAccountKey()));
-    assertTrue(report.report().startsWith("own store: NO production ACME account key"));
-
-    assertTrue(adoption.adopt().accountKey());
-    assertArrayEquals(Files.readAllBytes(oldAccountKey()), Files.readAllBytes(ownAccountKey()));
-    assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(ownAccountKey())));
-    assertFalse(adoption.adopt().accountKey(), "once");
-
-    // The old volume goes: the own store keeps the key.
-    PublicCertificateStage.delete(stage.importDir());
-    assertTrue(report.report().startsWith("own store: the production ACME account key is present"));
-  }
-
-  @Test
-  void theOwnAccountKeyIsNeverReplaced() throws Exception {
-    String own = accountKey();
-    Files.createDirectories(ownAccountKey().getParent());
-    Files.writeString(ownAccountKey(), own);
-    Files.createDirectories(oldAccountKey().getParent());
-    Files.writeString(oldAccountKey(), accountKey());
-    assertFalse(adoption.adopt().accountKey());
-    assertEquals(own, Files.readString(ownAccountKey()));
-  }
-
-  @Test
-  void aCertificateOnlyInTheOldVolumeIsTakenOnce_andNeverOverAOwnOneThatEndsLater() throws Exception {
-    PublicPems.Pair old = pair(60);
-    PublicPems.writeCurrent(stage.importDir(), old);
-    assertEquals(old.serial(), adoption.adopt().certificate().orElseThrow());
-    assertEquals(old.serial(), certificates.trusted().orElseThrow().serial());
-    assertTrue(adoption.adopt().certificate().isEmpty(), "once");
-
-    // The own store renews; the old volume's certificate ends earlier and stays out.
-    PublicCertificate renewed = stage.serve(pair(85));
-    assertTrue(adoption.adopt().certificate().isEmpty());
-    assertEquals(renewed.serial(), certificates.current().orElseThrow().serial());
-  }
-
-  @Test
-  void aPlaceholderInTheOldVolumeIsNeverTaken() throws Exception {
-    PublicPems.writeCurrent(stage.importDir(), PublicPems.selfSigned(List.of("wohlben.eu")));
-    assertTrue(adoption.adopt().certificate().isEmpty());
-    assertTrue(certificates.trusted().isEmpty());
+    String line = report.report();
+    assertTrue(line.startsWith("own store: NO production ACME account key"), line);
+    assertEquals(own.serial(), certificates.current().orElseThrow().serial());
   }
 }
