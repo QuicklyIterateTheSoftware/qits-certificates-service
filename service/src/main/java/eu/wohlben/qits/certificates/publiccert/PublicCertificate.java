@@ -81,11 +81,36 @@ public record PublicCertificate(
     if (chain.length == 0) {
       throw new GeneralSecurityException("the certificate file holds no certificate");
     }
-    X509Certificate leaf = chain[0];
     KeyPair pair = keyPair(keyPem);
-    if (!Arrays.equals(leaf.getPublicKey().getEncoded(), pair.getPublic().getEncoded())) {
+    if (!Arrays.equals(chain[0].getPublicKey().getEncoded(), pair.getPublic().getEncoded())) {
       throw new GeneralSecurityException("the key is not the certificate's");
     }
+    return of(chain, pair.getPrivate());
+  }
+
+  /**
+   * Parses the deployer's files ({@code QITS_TLS_CERT_FILE}, {@code QITS_TLS_KEY_FILE}): the key
+   * is a bare PKCS#8 PEM ({@code BEGIN PRIVATE KEY}), EC or RSA, or a key pair PEM as the store
+   * writes it. The store itself keeps refusing a bare key ({@link #keyPair}).
+   *
+   * @throws GeneralSecurityException when the chain is empty or the key is not the leaf's
+   */
+  static PublicCertificate ofDeployerFiles(String chainPem, String keyPem)
+      throws IOException, GeneralSecurityException {
+    X509Certificate[] chain = chain(chainPem);
+    if (chain.length == 0) {
+      throw new GeneralSecurityException("the certificate file holds no certificate");
+    }
+    PrivateKey key = anyKey(keyPem);
+    if (!signsFor(key, chain[0])) {
+      throw new GeneralSecurityException("the key is not the certificate's");
+    }
+    return of(chain, key);
+  }
+
+  private static PublicCertificate of(X509Certificate[] chain, PrivateKey privateKey)
+      throws IOException, GeneralSecurityException {
+    X509Certificate leaf = chain[0];
     String issuer = leaf.getIssuerX500Principal().getName();
     StringBuilder chainText = new StringBuilder();
     for (X509Certificate certificate : chain) {
@@ -100,8 +125,8 @@ public record PublicCertificate(
         isStaging(issuer),
         pem(leaf),
         chainText.toString(),
-        pkcs8(pair.getPrivate()),
-        pair.getPrivate(),
+        pkcs8(privateKey),
+        privateKey,
         chain,
         isTemporary(issuer));
   }
@@ -155,6 +180,43 @@ public record PublicCertificate(
       }
       throw new GeneralSecurityException("the key file holds no key pair");
     }
+  }
+
+  /** A private key from a bare PKCS#8 PEM or a key pair PEM. */
+  static PrivateKey anyKey(String pem) throws IOException, GeneralSecurityException {
+    try (PEMParser parser = new PEMParser(new StringReader(pem))) {
+      Object read = parser.readObject();
+      JcaPEMKeyConverter converter = new JcaPEMKeyConverter();
+      if (read instanceof PEMKeyPair pair) {
+        return converter.getKeyPair(pair).getPrivate();
+      }
+      if (read instanceof PrivateKeyInfo info) {
+        return converter.getPrivateKey(info);
+      }
+      throw new GeneralSecurityException("the key file holds no private key");
+    }
+  }
+
+  /** Whether {@code key} signs what {@code leaf}'s public key verifies. */
+  static boolean signsFor(PrivateKey key, X509Certificate leaf) throws GeneralSecurityException {
+    String algorithm =
+        switch (key.getAlgorithm()) {
+          case "EC", "ECDSA" -> "SHA256withECDSA";
+          case "RSA" -> "SHA256withRSA";
+          default -> throw new GeneralSecurityException("unsupported key " + key.getAlgorithm());
+        };
+    if (!key.getAlgorithm().replace("ECDSA", "EC").equals(leaf.getPublicKey().getAlgorithm().replace("ECDSA", "EC"))) {
+      return false;
+    }
+    byte[] probe = "qits-certificates key check".getBytes(StandardCharsets.US_ASCII);
+    java.security.Signature signer = java.security.Signature.getInstance(algorithm);
+    signer.initSign(key);
+    signer.update(probe);
+    byte[] signature = signer.sign();
+    java.security.Signature verifier = java.security.Signature.getInstance(algorithm);
+    verifier.initVerify(leaf.getPublicKey());
+    verifier.update(probe);
+    return verifier.verify(signature);
   }
 
   static List<String> dnsNames(X509Certificate leaf) throws GeneralSecurityException {
